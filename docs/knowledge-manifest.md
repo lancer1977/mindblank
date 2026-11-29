@@ -48,7 +48,12 @@ other flags, because retraction usually also unpublishes the note. A retracted
 note in an ignored or hidden path is not listed. Duplicate-id checking covers
 every note that carries an `id`, listed or not.
 
-Exit codes: `0` success; `1` a duplicate `id` (nothing is written); `2` bad input.
+A listed or tombstoned note whose `id` is the template placeholder
+`replace-with-stable-kebab-slug` fails the build, naming the file. Unpublished
+notes with that id do not block it.
+
+Exit codes: `0` success; `1` a duplicate `id` or a template placeholder `id`
+(nothing is written); `2` bad input.
 
 ## Frontmatter consumed
 
@@ -64,7 +69,7 @@ on stderr.
 | `canonical_source` | `canonical_source` |
 | `canonical_revision` | `canonical_revision` |
 | `supersedes` | `supersedes` and, inverted, `superseded_by` |
-| `retracted` | makes the note a tombstone when `true` |
+| `retracted` | makes the note a tombstone when `true` or `yes` (any case, optional quotes, optional trailing `# comment`; same rule as `sync-from-vault.py`) |
 
 No other key is read. Keys such as `email`, `type`, `review_date` or any
 private key never reach the output. The allowlist is explicit in the

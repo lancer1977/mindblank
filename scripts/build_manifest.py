@@ -15,7 +15,8 @@ Usage:
   python3 -I scripts/build_manifest.py
   python3 -I scripts/build_manifest.py --content DIR --out FILE --base-url URL
 
-Exit codes: 0 success, 1 duplicate id (nothing written), 2 bad input.
+Exit codes: 0 success, 1 duplicate id or template placeholder id (nothing
+written), 2 bad input.
 """
 from __future__ import annotations
 
@@ -38,6 +39,13 @@ QUARTZ_CONFIG = REPO / "quartz.config.ts"
 IGNORED_DIRS = frozenset({"private", "templates", ".obsidian"})
 
 KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$")
+# The `id:` value shipped in templates/article.md and templates/project-showcase.md.
+# A note copied from a template without editing its id must not reach the
+# manifest. tests/test_build_manifest.py asserts the templates still carry this value.
+PLACEHOLDER_ID = "replace-with-stable-kebab-slug"
+# Same truth set as sync-from-vault.py RETRACTED_FLAG: true|yes, optional matching
+# quotes, any case, optional trailing `# comment`.
+RETRACTED_TRUE = re.compile(r"([\"']?)(true|yes)\1\s*(?:#.*)?", re.IGNORECASE)
 
 
 @dataclass
@@ -146,7 +154,7 @@ def as_str_list(v) -> list[str]:
 
 def is_retracted(fm: dict) -> bool:
     r = fm.get("retracted")
-    if r is True or (isinstance(r, str) and r.lower() == "true"):
+    if r is True or (isinstance(r, str) and RETRACTED_TRUE.fullmatch(r.strip())):
         return True
     return as_str(fm.get("status")) == "retracted"
 
@@ -203,6 +211,16 @@ def collect(content: Path) -> list[Note]:
             continue
         notes.append(Note(id=note_id, rel=rel, fm=fm, body=body))
     return notes
+
+
+def placeholder_notes(notes: list[Note]) -> list[Note]:
+    """Notes that would be emitted (public or tombstone) still carrying the
+    template placeholder id. Unpublished notes are not considered, so they
+    cannot block the build."""
+    return [
+        n for n in notes
+        if n.id == PLACEHOLDER_ID and (is_retracted(n.fm) or is_public(n.fm))
+    ]
 
 
 def duplicate_ids(notes: list[Note]) -> dict[str, list[str]]:
@@ -266,6 +284,15 @@ def run(argv: list[str] | None = None) -> int:
     base_url = args.base_url or configured_base_url(QUARTZ_CONFIG)
 
     notes = collect(args.content)
+    placeholders = placeholder_notes(notes)
+    if placeholders:
+        for n in placeholders:
+            print(
+                f"error: {n.rel}: id {PLACEHOLDER_ID!r} is the template placeholder; "
+                "replace it with a stable kebab-case id",
+                file=sys.stderr,
+            )
+        return 1
     dups = duplicate_ids(notes)
     if dups:
         for nid, paths in dups.items():
