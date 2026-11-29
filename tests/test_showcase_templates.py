@@ -470,6 +470,74 @@ class TombstoneStubTests(SyncFixture):
         self.assertEqual(self.db_slugs(), ["showcase/live"])
         self.assertEqual(list(self.content.rglob("*")), [])
 
+    # Issue #42: no stub for the template placeholder or a non-slug id.
+    def test_placeholder_id_gets_no_stub_and_copies_are_pruned_with_a_warning(self) -> None:
+        variants = {
+            "Plain": "id: replace-with-stable-kebab-slug",
+            "Upper": "id: REPLACE-WITH-STABLE-KEBAB-SLUG",
+            "Quoted": 'id: "replace-with-stable-kebab-slug" # template default',
+        }
+        sources = {name: self.write(f"Showcase/{name}.md", showcase_note(extra=(line,))) for name, line in variants.items()}
+        self.write("Showcase/Live.md", showcase_note(title="Live", extra=("id: live-note",)))
+        self.assertEqual(self.run_sync()[0], 0)
+        for name in variants:
+            self.assertTrue((self.content / "showcase" / f"{name}.md").is_file())
+            sources[name].write_bytes(showcase_note(extra=(variants[name], "retracted: true")).encode("utf-8"))
+
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        for name in variants:
+            self.assertFalse((self.content / "showcase" / f"{name}.md").exists())
+            self.assertIn(f"warning: no tombstone stub for Showcase/{name}.md", err)
+            self.assertIn(f"remove   showcase/{name}.md", out)
+        self.assertNotIn("tombstone", out)
+        self.assertTrue((self.content / "showcase" / "Live.md").is_file())
+        # build_manifest exits 0 (manifest_entries asserts it) and lists only the live note.
+        self.assertEqual([e["id"] for e in self.manifest_entries()], ["live-note"])
+
+    def test_invalid_slug_ids_get_no_stub_and_copies_are_pruned_with_a_warning(self) -> None:
+        cases = {"Quote": 'id: a"b\\c', "Under": "id: Bad_ID"}
+        sources = {name: self.write(f"Showcase/{name}.md", showcase_note(extra=(line,))) for name, line in cases.items()}
+        self.write("Showcase/Live.md", showcase_note(title="Live", extra=("id: live-note",)))
+        self.assertEqual(self.run_sync()[0], 0)
+        for name, line in cases.items():
+            self.assertTrue((self.content / "showcase" / f"{name}.md").is_file())
+            sources[name].write_bytes(showcase_note(extra=(line, "retracted: true")).encode("utf-8"))
+
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        for name in cases:
+            self.assertFalse((self.content / "showcase" / f"{name}.md").exists())
+            self.assertIn(f"warning: no tombstone stub for Showcase/{name}.md", err)
+            self.assertIn(f"remove   showcase/{name}.md", out)
+        self.assertNotIn("tombstone", out)
+        self.assertEqual([e["id"] for e in self.manifest_entries()], ["live-note"])
+
+    def test_valid_slug_that_only_starts_like_the_placeholder_still_gets_the_exact_stub(self) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note(extra=("id: replace-with-stable-kebab-slug-v2",)))
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        self.assertEqual(self.run_sync()[0], 0)
+        source.write_bytes(showcase_note(extra=("id: replace-with-stable-kebab-slug-v2", "retracted: true")).encode("utf-8"))
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("warning", err)
+        self.assertEqual(
+            (self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"),
+            "---\nid: replace-with-stable-kebab-slug-v2\nretracted: true\nstatus: retracted\npublish: false\n---\n",
+        )
+        self.assertIn("tombstone showcase/Pulled.md", out)
+
+    def test_stub_id_rejection_table_and_placeholder_pattern_matches_build_manifest(self) -> None:
+        self.assertEqual(sync.TOMBSTONE_PLACEHOLDER.pattern, manifest.PLACEHOLDER_RE.pattern)
+        self.assertEqual(sync.TOMBSTONE_PLACEHOLDER.flags & re.IGNORECASE, re.IGNORECASE)
+        self.assertIsNone(sync.stub_id_rejection("pulled-note"))
+        self.assertEqual(sync.stub_id_rejection("replace-with-stable-kebab-slug"), "the template placeholder id")
+        self.assertEqual(sync.stub_id_rejection("Replace-With-Stable-Kebab-Slug"), "the template placeholder id")
+        self.assertEqual(sync.stub_id_rejection('"replace-with-stable-kebab-slug"'), "the template placeholder id")
+        self.assertEqual(sync.stub_id_rejection('a"b\\c'), "not a kebab-case slug")
+        self.assertEqual(sync.stub_id_rejection("Bad_ID"), "not a kebab-case slug")
+        self.assertEqual(sync.stub_id_rejection("double--dash"), "not a kebab-case slug")
+
 
 if __name__ == "__main__":
     unittest.main()
