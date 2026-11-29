@@ -73,14 +73,22 @@ live, set `mindblank: true`, `status: published` and `visibility: public` togeth
 
 - A note with `retracted: true` or `status: retracted` is never copied, even when
   it still has `mindblank: true`.
-- On the next sync, a previously published copy of a retracted note is removed from
-  `content/`. Check the `remove` lines of a `--dry-run` before the real run.
+- On the next sync, a previously published copy of a retracted note is replaced in
+  `content/` by a tombstone stub, if the note has an `id`. Without an `id` the copy is
+  removed instead. Check the `tombstone` and `remove` lines of a `--dry-run` before the
+  real run.
+- The stub is frontmatter only, at the same path the copy had. It keeps the note's
+  `id` and adds `retracted: true`, `status: retracted` and `publish: false`. It has no
+  title, body, tags or other metadata. Quartz does not build it, and the manifest turns
+  it into the `{id, status: "retracted"}` tombstone. The stub needs `mindblank: true` in
+  the source note, so a note that was never opted in gets nothing.
 - To retract, set `status: retracted` and `retracted: true` together, then sync.
   The values may be quoted and may carry a trailing `# comment`. Only the
   frontmatter is read, never body text.
 - If the retracted note is the only selected note in the vault, the sync refuses
   to prune and exits 2 (it cannot tell this from an empty vault). Pass
-  `--allow-empty` after checking the `--dry-run` output.
+  `--allow-empty` after checking the `--dry-run` output. A stub does not count as a
+  selected note, so a tree whose only files are stubs also needs `--allow-empty`.
 - The manifest keeps a retracted note as a tombstone (`id` and `status` only).
 
 ## Media

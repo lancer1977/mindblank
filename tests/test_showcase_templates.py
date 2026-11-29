@@ -360,5 +360,116 @@ class RetractionAndOptInSyncTests(SyncFixture):
         self.assertEqual(self.db_slugs(), ["showcase/live"])
 
 
+# Issue #40: a retracted, opted-in note with an id keeps a frontmatter-only stub.
+TOMBSTONE_STUB = "---\nid: pulled-note\nretracted: true\nstatus: retracted\npublish: false\n---\n"
+
+
+class TombstoneStubTests(SyncFixture):
+    def manifest_entries(self) -> list[dict]:
+        out = self.vault.parent / "manifest.json"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = manifest.run(
+                ["--content", str(self.content), "--out", str(out), "--base-url", "https://example.test"]
+            )
+        self.assertEqual(code, 0)
+        return json.loads(out.read_text(encoding="utf-8"))["entries"]
+
+    def test_retracted_opted_in_note_with_id_is_replaced_by_exact_stub(self) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note(extra=("id: pulled-note",)))
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        self.assertEqual(self.run_sync()[0], 0)
+        copy = self.content / "showcase" / "Pulled.md"
+        self.assertIn("publish: true", copy.read_text(encoding="utf-8"))
+
+        source.write_bytes(showcase_note(extra=("id: pulled-note", "retracted: true")).encode("utf-8"))
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(copy.read_text(encoding="utf-8"), TOMBSTONE_STUB)
+        self.assertIn("tombstone showcase/Pulled.md", out)
+        self.assertNotIn("remove   showcase/Pulled.md", out)
+        self.assertTrue((self.content / "showcase" / "Live.md").is_file())
+
+    def test_status_retracted_with_id_writes_stub_on_first_sync(self) -> None:
+        self.write("Showcase/Pulled.md", showcase_note(status="retracted", extra=("id: pulled-note",)))
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"), TOMBSTONE_STUB)
+
+    def test_quoted_id_with_trailing_comment_gives_plain_id_in_stub(self) -> None:
+        self.write("Showcase/Pulled.md", showcase_note(extra=('id: "pulled-note" # kept', "retracted: yes")))
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertEqual((self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"), TOMBSTONE_STUB)
+
+    def test_stub_is_read_by_manifest_as_tombstone_end_to_end(self) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note(extra=("id: pulled-note",)))
+        self.write("Showcase/Live.md", showcase_note(title="Live", extra=("id: live-note",)))
+        self.assertEqual(self.run_sync()[0], 0)
+        source.write_bytes(showcase_note(extra=('retracted: "true" # pulled', "id: pulled-note")).encode("utf-8"))
+        self.assertEqual(self.run_sync()[0], 0)
+        entries = self.manifest_entries()
+        self.assertEqual([e["id"] for e in entries], ["live-note", "pulled-note"])
+        self.assertEqual(entries[1], {"id": "pulled-note", "status": "retracted"})
+
+    def test_retracted_note_without_id_is_pruned_not_stubbed(self) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note())
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        self.assertEqual(self.run_sync()[0], 0)
+        source.write_bytes(showcase_note(extra=("retracted: true",)).encode("utf-8"))
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertIn("remove   showcase/Pulled.md", out)
+        self.assertFalse((self.content / "showcase" / "Pulled.md").exists())
+
+    def test_retracted_note_with_id_but_not_opted_in_is_not_stubbed(self) -> None:
+        self.write("Showcase/Off.md", showcase_note(mindblank="false", extra=("id: off-note", "retracted: true")))
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertFalse((self.content / "showcase" / "Off.md").exists())
+
+    def test_retracted_stub_writes_nothing_on_dry_run(self) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note(extra=("id: pulled-note",)))
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        self.assertEqual(self.run_sync()[0], 0)
+        source.write_bytes(showcase_note(extra=("id: pulled-note", "retracted: true")).encode("utf-8"))
+        code, out, err = self.run_sync("--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("tombstone showcase/Pulled.md", out)
+        self.assertNotEqual((self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"), TOMBSTONE_STUB)
+
+    def test_stub_does_not_count_as_selected_note_for_the_empty_guard(self) -> None:
+        self.write("Showcase/Pulled.md", showcase_note(extra=("id: pulled-note", "retracted: true")))
+        stale = self.content / "old" / "Stale.md"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("stale", encoding="utf-8")
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 2)
+        self.assertIn("refusing to prune", err)
+        self.assertTrue(stale.is_file())
+        self.assertFalse((self.content / "showcase" / "Pulled.md").exists())
+
+        code, _out, err = self.run_sync("--allow-empty")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(stale.exists())
+        self.assertEqual((self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"), TOMBSTONE_STUB)
+
+        # The stub is now a file in content/ with no selected note behind it, so the guard still applies.
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 2)
+        self.assertIn("refusing to prune", err)
+        self.assertEqual((self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"), TOMBSTONE_STUB)
+
+    def test_retracted_private_note_with_id_writes_nothing(self) -> None:
+        self.write("Showcase/Priv.md", "---\nmindblank: private\nretracted: true\nid: priv-note\ntitle: Priv\n---\n\nbody\n")
+        self.write("Showcase/Live.md", "---\nmindblank: private\ntitle: Live\n---\n\nbody\n")
+        code, _out, err = self.run_sync("--audience", "private", "--db", str(self.db))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.db_slugs(), ["showcase/live"])
+        self.assertEqual(list(self.content.rglob("*")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

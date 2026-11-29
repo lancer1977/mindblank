@@ -82,12 +82,23 @@ def split_frontmatter(text: str) -> tuple[list[str], str]:
     return [], text  # unterminated block: treat as no frontmatter
 
 
+def _strip_comment(v: str) -> str:
+    """Drop a trailing ` # comment`. A quoted value ends at its closing quote, so
+    a `#` inside the quotes is kept. Mirrors sync-from-vault.py _strip_comment."""
+    if v[:1] in ("\"", "'"):
+        end = v.find(v[0], 1)
+        return v[: end + 1] if end != -1 else v
+    if " #" in v:
+        return v.split(" #", 1)[0].strip()
+    return v
+
+
 def _scalar(raw: str):
-    v = raw.strip()
+    # Comment first, then quotes: `"true" # awaiting review` must read as true, not
+    # as the literal string `"true"`, before draft/publish/status/visibility checks.
+    v = _strip_comment(raw.strip())
     if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
         return v[1:-1]
-    if " #" in v:
-        v = v.split(" #", 1)[0].strip()
     if v in ("", "~", "null", "Null", "NULL"):
         return None
     if v.lower() == "true":
