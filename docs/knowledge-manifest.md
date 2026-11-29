@@ -28,7 +28,25 @@ python3 -I scripts/build_manifest.py --content DIR --out FILE --base-url URL   #
 - Output is deterministic: entries sorted by `id`, keys sorted, two-space
   indent, no timestamps. Identical input gives byte-identical output.
 - Directories named `private`, `templates` and `.obsidian` are skipped, as in
-  the `ignorePatterns` of `quartz.config.ts`.
+  the `ignorePatterns` of `quartz.config.ts`, and so is any hidden file or
+  directory (Quartz's glob never builds them).
+
+## What is listed
+
+The manifest is a public file, so it lists only what the site publishes. A note
+gets a full entry only when all of these hold:
+
+- `publish: true` (Quartz `ExplicitPublish`);
+- no `draft: true` (Quartz `RemoveDrafts`);
+- `status: published`;
+- `visibility` is absent or `public` (`unlisted` and anything else is dropped).
+
+Notes that fail any of these are omitted entirely: no entry, no URL, no hash,
+and they are not counted in `superseded_by`. The one exception is a retracted
+note, which is kept as a tombstone `{id, status: "retracted"}` regardless of its
+other flags, because retraction usually also unpublishes the note. A retracted
+note in an ignored or hidden path is not listed. Duplicate-id checking covers
+every note that carries an `id`, listed or not.
 
 Exit codes: `0` success; `1` a duplicate `id` (nothing is written); `2` bad input.
 
@@ -41,14 +59,15 @@ on stderr.
 | --- | --- |
 | `id` | stable slug, the entry key (required) |
 | `title` | `title` |
-| `status` | `status` (`draft`, `review`, `published`, `retracted`) |
+| `status` | `status`; only `published` is listed, `retracted` makes a tombstone |
+| `publish`, `draft`, `visibility` | read to decide whether the note is listed; never emitted |
 | `canonical_source` | `canonical_source` |
 | `canonical_revision` | `canonical_revision` |
 | `supersedes` | `supersedes` and, inverted, `superseded_by` |
 | `retracted` | makes the note a tombstone when `true` |
 
-No other key is read. Keys such as `email`, `visibility`, `type`, `review_date`
-or any private key never reach the output. The allowlist is explicit in the
+No other key is read. Keys such as `email`, `type`, `review_date` or any
+private key never reach the output. The allowlist is explicit in the
 code, so a new key does not leak by default. The note body contributes only a
 sha256, never its text.
 
@@ -86,8 +105,7 @@ sha256, never its text.
 - A retracted note (`retracted: true`, or `status: retracted`) appears only as a
   tombstone `{id, status: "retracted"}`. Its URL, hash and provenance are not
   published.
-- Entries are sorted by `id`. Consumers should treat `status` as authoritative
-  and filter for `published` where they need only live content.
+- Entries are sorted by `id`. Every non-tombstone entry has `status: published`.
 
 ## Review before public release
 

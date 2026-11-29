@@ -151,6 +151,29 @@ def is_retracted(fm: dict) -> bool:
     return as_str(fm.get("status")) == "retracted"
 
 
+def is_public(fm: dict) -> bool:
+    """True only for notes Quartz publishes AND that are meant to be listed.
+
+    Mirrors quartz.config.ts filters: ExplicitPublish needs `publish` true (or the
+    string "true"); RemoveDrafts drops `draft` true / "true" (matched
+    case-insensitively here, which can only over-exclude). On top of that the
+    manifest lists `status: published` notes only and drops any `visibility`
+    other than `public` (e.g. unlisted).
+    """
+    pub = fm.get("publish")
+    if not (pub is True or pub == "true"):
+        return False
+    draft = fm.get("draft")
+    if draft is True or (isinstance(draft, str) and draft.strip().lower() == "true"):
+        return False
+    if as_str(fm.get("status")) != "published":
+        return False
+    vis = fm.get("visibility")
+    if vis is not None and as_str(vis) != "public":
+        return False
+    return True
+
+
 def configured_base_url(config: Path) -> str:
     m = re.search(r'baseUrl:\s*"([^"]+)"', config.read_text(encoding="utf-8"))
     if not m:
@@ -164,7 +187,12 @@ def collect(content: Path) -> list[Note]:
     notes: list[Note] = []
     for path in sorted(content.rglob("*.md")):
         rel = path.relative_to(content).as_posix()
-        if any(part in IGNORED_DIRS for part in path.relative_to(content).parts[:-1]):
+        parts = path.relative_to(content).parts
+        # Quartz globs with dot:false (hidden files and directories are never
+        # built) and ignorePatterns; both mean the note is not on the site.
+        if any(part.startswith(".") for part in parts):
+            continue
+        if any(part in IGNORED_DIRS for part in parts[:-1]):
             continue
         text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
         lines, body = split_frontmatter(text)
@@ -187,6 +215,10 @@ def duplicate_ids(notes: list[Note]) -> dict[str, list[str]]:
 
 
 def build_entries(notes: list[Note], base_url: str) -> list[dict]:
+    # Retracted notes stay as tombstones (id only, no URL/hash/provenance).
+    # Everything else must be something the site publishes (see is_public);
+    # unpublished notes contribute nothing, not even to superseded_by.
+    notes = [n for n in notes if is_retracted(n.fm) or is_public(n.fm)]
     superseded_by: dict[str, set[str]] = {}
     for n in notes:
         if is_retracted(n.fm):

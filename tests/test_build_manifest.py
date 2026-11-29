@@ -30,10 +30,20 @@ class ManifestTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def note(self, rel: str, frontmatter: list[str], body: str = "Body text\n") -> None:
+    def note(self, rel: str, frontmatter: list[str], body: str = "Body text\n",
+             raw: bool = False, newline: str = "\n") -> None:
+        """Write a note. Unless raw=True, `publish: true` and `status: published`
+        are added when the frontmatter does not set those keys itself."""
+        if not raw:
+            keys = {line.split(":", 1)[0] for line in frontmatter}
+            if "publish" not in keys:
+                frontmatter = [*frontmatter, "publish: true"]
+            if "status" not in keys:
+                frontmatter = [*frontmatter, "status: published"]
         path = self.content / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(["---", *frontmatter, "---", ""]) + body, encoding="utf-8")
+        text = "\n".join(["---", *frontmatter, "---", ""]) + body
+        path.write_bytes(text.replace("\n", newline).encode("utf-8"))
 
     def run_script(self) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -174,6 +184,108 @@ class ValidationTests(ManifestTestCase):
     def test_empty_content_writes_empty_manifest(self) -> None:
         data = self.build()
         self.assertEqual(data, {"entries": [], "schema": "knowledge-manifest/1"})
+
+
+class PublicationFilterTests(ManifestTestCase):
+    """The manifest is a public file: it may list only what Quartz publishes
+    (quartz.config.ts: RemoveDrafts + ExplicitPublish + ignorePatterns) and
+    only notes whose status is `published` and that are not unlisted."""
+
+    def ids(self) -> list[str]:
+        return [e["id"] for e in self.build()["entries"]]
+
+    def test_only_published_public_note_is_listed(self) -> None:
+        self.note("linux/ok.md", ["id: ok-note", "title: OK"])
+        self.note("linux/draft-flag.md", ["id: draft-flag", "title: D", "draft: true"])
+        self.note("linux/draft-str.md", ["id: draft-str", "title: D", 'draft: "true"'])
+        self.note("linux/draft-cap.md", ["id: draft-cap", "title: D", "draft: True"])
+        self.note("linux/no-publish.md", ["id: no-publish", "title: N", "status: published"], raw=True)
+        self.note("linux/publish-false.md", ["id: publish-false", "title: N", "publish: false"])
+        self.note("linux/unlisted.md", ["id: unlisted-note", "title: U", "visibility: unlisted"])
+        self.note("linux/private-vis.md", ["id: private-vis", "title: P", "visibility: private"])
+        self.note("linux/status-draft.md", ["id: status-draft", "title: S", "status: draft"])
+        self.note("linux/status-review.md", ["id: status-review", "title: S", "status: review"])
+        self.note("linux/status-active.md", ["id: status-active", "title: S", "status: active"])
+        self.note("linux/no-status.md", ["id: no-status", "title: S", "publish: true"], raw=True)
+        self.assertEqual(self.ids(), ["ok-note"])
+        raw = self.out.read_text(encoding="utf-8")
+        for leaked in ("draft-flag", "draft-str", "draft-cap", "no-publish", "publish-false",
+                       "unlisted-note", "private-vis", "status-draft", "status-review",
+                       "status-active", "no-status"):
+            self.assertNotIn(leaked, raw)
+
+    def test_visibility_public_and_quoted_publish_string_are_listed(self) -> None:
+        self.note("linux/a.md", ["id: a-note", "title: A", "visibility: public"])
+        self.note("linux/b.md", ["id: b-note", "title: B", 'publish: "true"'])
+        self.assertEqual(self.ids(), ["a-note", "b-note"])
+
+    def test_ignored_and_hidden_paths_are_not_listed(self) -> None:
+        self.note("linux/ok.md", ["id: ok-note", "title: OK"])
+        self.note("private/secret.md", ["id: private-note", "title: P"])
+        self.note("linux/private/deep.md", ["id: deep-private", "title: P"])
+        self.note("templates/t.md", ["id: template-note", "title: T"])
+        self.note(".obsidian/x.md", ["id: obsidian-note", "title: O"])
+        self.note(".hidden/x.md", ["id: hidden-dir-note", "title: H"])
+        self.note("linux/.hidden.md", ["id: hidden-file-note", "title: H"])
+        self.assertEqual(self.ids(), ["ok-note"])
+
+    def test_retracted_tombstone_is_kept_even_if_unpublished(self) -> None:
+        self.note("linux/gone.md", ["id: gone-tip", "title: Gone", "retracted: true",
+                                    "draft: true", "publish: false", "status: draft"])
+        self.assertEqual(self.build()["entries"], [{"id": "gone-tip", "status": "retracted"}])
+
+    def test_retracted_note_in_ignored_dir_is_not_listed(self) -> None:
+        self.note("private/gone.md", ["id: gone-tip", "title: Gone", "retracted: true"])
+        self.assertEqual(self.ids(), [])
+
+    def test_unpublished_note_does_not_leak_through_supersession(self) -> None:
+        self.note("linux/old.md", ["id: old-tip", "title: Old"])
+        self.note("linux/new.md", ["id: new-draft", "title: New", "draft: true",
+                                   "supersedes: [old-tip]"])
+        entry = self.build()["entries"][0]
+        self.assertEqual(entry["id"], "old-tip")
+        self.assertEqual(entry["superseded_by"], [])
+        self.assertNotIn("new-draft", self.out.read_text(encoding="utf-8"))
+
+
+class ParserAndSlugTests(ManifestTestCase):
+    def test_crlf_frontmatter_and_body_hash_is_lf_normalised(self) -> None:
+        self.note("linux/crlf.md", ["id: crlf-note", "title: CRLF"], newline="\r\n")
+        entry = self.build()["entries"][0]
+        self.assertEqual(entry["id"], "crlf-note")
+        self.assertEqual(entry["title"], "CRLF")
+        self.assertEqual(entry["sha256"], BODY_SHA256)
+
+    def test_quoted_values_and_inline_comments(self) -> None:
+        self.note("linux/q.md", ["id: \"q-note\"", "title: 'Quoted: title # not a comment'",
+                                 "canonical_revision: r3 # trailing comment"])
+        entry = self.build()["entries"][0]
+        self.assertEqual(entry["id"], "q-note")
+        self.assertEqual(entry["title"], "Quoted: title # not a comment")
+        self.assertEqual(entry["canonical_revision"], "r3")
+
+    def test_unterminated_frontmatter_is_skipped(self) -> None:
+        path = self.content / "linux" / "bad.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("---\nid: bad-note\npublish: true\nstatus: published\n", encoding="utf-8")
+        self.assertEqual(self.build()["entries"], [])
+
+    def test_urls_follow_quartz_slugs(self) -> None:
+        self.note("linux/Tips & Tricks 100%?.md", ["id: tips", "title: T"])
+        self.note("docs/index.md", ["id: docs-home", "title: D"])
+        self.note("misc/_index.md", ["id: misc-home", "title: M"])
+        by_id = {e["id"]: e["url"] for e in self.build()["entries"]}
+        self.assertEqual(by_id, {
+            "tips": "https://notes.example.test/linux/Tips--and--Tricks-100-percent",
+            "docs-home": "https://notes.example.test/docs",
+            "misc-home": "https://notes.example.test/misc",
+        })
+
+    def test_duplicate_id_across_published_and_draft_still_fails(self) -> None:
+        self.note("linux/one.md", ["id: same-id", "title: One"])
+        self.note("linux/two.md", ["id: same-id", "title: Two", "draft: true"])
+        self.assertEqual(self.run_script().returncode, 1)
+        self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":
