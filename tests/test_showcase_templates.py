@@ -7,10 +7,12 @@ the real content/ tree is never touched.
 from __future__ import annotations
 
 import contextlib
+import json
 import importlib.util
 import io
 import re
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,14 +20,24 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = REPO / "templates"
 SCRIPT = REPO / "scripts" / "sync-from-vault.py"
+MANIFEST_SCRIPT = REPO / "scripts" / "build_manifest.py"
 
-_spec = importlib.util.spec_from_file_location("sync_from_vault", SCRIPT)
-sync = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(sync)
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # dataclasses needs the module registered
+    spec.loader.exec_module(module)
+    return module
+
+
+sync = _load("sync_from_vault", SCRIPT)
+manifest = _load("build_manifest", MANIFEST_SCRIPT)
 
 # Shared frontmatter contract (sibling lane #27 uses the same names). Hardcoded on purpose.
 REQUIRED_FIELDS = [
     "mindblank",
+    "publish",
     "id",
     "title",
     "type",
@@ -93,6 +105,15 @@ class TemplateContractTests(unittest.TestCase):
                 self.assertEqual(sync.fm_scalar(frontmatter_of(text), "mindblank"), "false")
                 self.assertIsNone(sync.audience_of(text))
 
+    def test_templates_default_publish_false_and_are_not_public_to_the_manifest(self) -> None:
+        for name in TEMPLATE_TYPES:
+            with self.subTest(template=name):
+                text = read_template(name)
+                self.assertEqual(sync.fm_scalar(frontmatter_of(text), "publish"), "false")
+                fm = manifest.parse_frontmatter(frontmatter_of(text).split("\n"))
+                self.assertIs(fm["publish"], False)
+                self.assertFalse(manifest.is_public(fm))
+
     def test_template_type_and_default_values(self) -> None:
         for name, expected_type in TEMPLATE_TYPES.items():
             with self.subTest(template=name):
@@ -110,6 +131,9 @@ class TemplateContractTests(unittest.TestCase):
         self.assertIn("`mindblank: true`", readme)
         self.assertIn("`retracted: true`", readme)
         self.assertIn("`status: retracted`", readme)
+        self.assertIn("`publish: true`", readme)
+        self.assertIn("`status: published`", readme)
+        self.assertIn("`ExplicitPublish`", readme)
 
     def test_quartz_ignores_templates_directory(self) -> None:
         config = (REPO / "quartz.config.ts").read_text(encoding="utf-8")
@@ -170,6 +194,51 @@ class TemplateDerivedSyncTests(SyncFixture):
         self.assertEqual(code, 0, err)
         self.assertTrue((self.content / "showcase" / "My Project.md").is_file())
 
+    def test_copy_has_exactly_one_publish_true_line_replacing_the_template_default(self) -> None:
+        self.write("Showcase/My Article.md", self.derive("article.md"))
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        copy = (self.content / "showcase" / "My Article.md").read_text(encoding="utf-8")
+        publish_lines = [ln for ln in copy.split("\n") if ln.lower().startswith("publish")]
+        self.assertEqual(publish_lines, ["publish: true"])
+
+    def build_manifest_ids(self) -> dict[str, dict]:
+        out = Path(self._tmp.name) / "manifest.json"
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = manifest.run(
+                ["--content", str(self.content), "--out", str(out), "--base-url", "https://example.test"]
+            )
+        self.assertEqual(code, 0)
+        return {e["id"]: e for e in json.loads(out.read_text(encoding="utf-8"))["entries"]}
+
+    def test_published_public_derived_note_is_listed_in_the_manifest(self) -> None:
+        text = self.derive("project-showcase.md").replace("visibility: unlisted", "visibility: public", 1)
+        text = text.replace("id: replace-with-stable-kebab-slug", "id: demo-project", 1)
+        self.write("Showcase/Demo.md", text)
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        entries = self.build_manifest_ids()
+        self.assertEqual(list(entries), ["demo-project"])
+        self.assertEqual(entries["demo-project"]["status"], "published")
+        self.assertEqual(entries["demo-project"]["url"], "https://example.test/showcase/Demo")
+
+    def test_published_but_unlisted_derived_note_is_built_but_not_in_the_manifest(self) -> None:
+        text = self.derive("article.md").replace("id: replace-with-stable-kebab-slug", "id: quiet-article", 1)
+        self.write("Showcase/Quiet.md", text)
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.content / "showcase" / "Quiet.md").is_file())
+        self.assertEqual(self.build_manifest_ids(), {})
+
+    def test_draft_status_derived_note_is_not_in_the_manifest(self) -> None:
+        text = read_template("article.md").replace("mindblank: false", "mindblank: true", 1)
+        text = text.replace("visibility: unlisted", "visibility: public", 1)
+        self.write("Showcase/Draft.md", text)
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.content / "showcase" / "Draft.md").is_file())
+        self.assertEqual(self.build_manifest_ids(), {})
+
     def test_unmodified_template_copied_into_vault_is_not_published(self) -> None:
         self.write("Showcase/Article.md", read_template("article.md"))
         self.write("Showcase/Live.md", showcase_note(title="Live"))
@@ -223,6 +292,65 @@ class RetractionAndOptInSyncTests(SyncFixture):
         self.assertEqual(code, 0, err)
         self.assertFalse(copy.exists())
         self.assertIn("remove   showcase/Pulled.md", out)
+
+    def test_retraction_markers_accept_quotes_case_and_trailing_comments(self) -> None:
+        markers = [
+            'retracted: "true"',
+            "retracted: 'true'",
+            "retracted: True",
+            "Retracted: TRUE",
+            "retracted: yes",
+            "retracted: true # withdrawn 2026-11-29",
+            'status: "retracted"',
+            "status: Retracted",
+            "status: retracted # withdrawn",
+        ]
+        for i, marker in enumerate(markers):
+            with self.subTest(marker=marker):
+                if marker.lower().startswith("retracted"):
+                    text = showcase_note(status="published", extra=(marker,))
+                else:
+                    text = showcase_note(status=marker.split(": ", 1)[1])
+                self.assertIsNone(sync.audience_of(text))
+
+    def test_non_retraction_values_do_not_withdraw_a_note(self) -> None:
+        for extra in ("retracted: false", "retracted: no", 'retracted: "false"', "retracted: truely", "retracted_by: me"):
+            with self.subTest(extra=extra):
+                self.assertEqual(sync.audience_of(showcase_note(extra=(extra,))), "public")
+        self.assertEqual(sync.audience_of(showcase_note(status="retracted-draft")), "public")
+
+    def test_retraction_markers_in_the_body_do_not_withdraw_a_note(self) -> None:
+        text = showcase_note() + "\nretracted: true\nstatus: retracted\n"
+        self.assertEqual(sync.audience_of(text), "public")
+        self.write("Showcase/Doc.md", text)
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.content / "showcase" / "Doc.md").is_file())
+
+    def test_retraction_prunes_only_the_retracted_copy(self) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note())
+        self.write("Showcase/Live.md", showcase_note(title="Live"))
+        (self.content / "index.md").write_text("home\n", encoding="utf-8")
+        self.assertEqual(self.run_sync()[0], 0)
+
+        source.write_bytes(showcase_note(extra=('retracted: "true" # pulled',)).encode("utf-8"))
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        removed = [ln for ln in out.split("\n") if ln.startswith("remove")]
+        self.assertEqual(removed, ["remove   showcase/Pulled.md"])
+        self.assertTrue((self.content / "showcase" / "Live.md").is_file())
+        self.assertEqual((self.content / "index.md").read_text(encoding="utf-8"), "home\n")
+
+    def test_retracting_the_only_note_refuses_to_prune_without_allow_empty(self) -> None:
+        source = self.write("Showcase/Only.md", showcase_note())
+        self.assertEqual(self.run_sync()[0], 0)
+        source.write_bytes(showcase_note(status="retracted").encode("utf-8"))
+        code, _out, err = self.run_sync()
+        self.assertEqual(code, 2)
+        self.assertIn("refusing to prune", err)
+        self.assertTrue((self.content / "showcase" / "Only.md").is_file())
+        self.assertEqual(self.run_sync("--allow-empty")[0], 0)
+        self.assertFalse((self.content / "showcase" / "Only.md").exists())
 
     def test_retracted_private_note_is_not_written_to_runbook_db(self) -> None:
         self.write("Showcase/Priv.md", "---\nmindblank: private\nretracted: true\ntitle: Priv\n---\n\nbody\n")

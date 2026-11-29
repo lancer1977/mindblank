@@ -1,5 +1,6 @@
 ---
 mindblank: false
+publish: false
 id: replace-with-stable-kebab-slug
 title: Replace with the project name
 type: project

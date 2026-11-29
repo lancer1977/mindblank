@@ -55,8 +55,14 @@ IMPORT_KEY_ENV = "RUNBOOK_IMPORT_KEY"
 FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 PUBLISH = re.compile(r"^mindblank:[ \t]*(true|yes)[ \t]*$", re.M | re.I)
 PRIVATE = re.compile(r"^mindblank:[ \t]*([\"']?)private\1[ \t]*$", re.M | re.I)
-RETRACTED_FLAG = re.compile(r"^retracted:[ \t]*(true|yes)[ \t]*$", re.M | re.I)
-RETRACTED_STATUS = re.compile(r"^status:[ \t]*([\"']?)retracted\1[ \t]*$", re.M | re.I)
+# Both run on the frontmatter group only (never the body). Values may be quoted
+# and may carry a trailing YAML comment, matching what build_manifest.py reads.
+RETRACTED_FLAG = re.compile(
+    r"^retracted:[ \t]*([\"']?)(true|yes)\1[ \t]*(?:#.*)?$", re.M | re.I
+)
+RETRACTED_STATUS = re.compile(
+    r"^status:[ \t]*([\"']?)retracted\1[ \t]*(?:#.*)?$", re.M | re.I
+)
 QUARTZ_PUBLISH = re.compile(r"^publish:\s*true\s*$", re.M | re.I)
 EMBED = re.compile(r"!\[\[([^\]|#]+)")
 WIKILINK = re.compile(r"!?\[\[([^\]|#^\n]+)")
