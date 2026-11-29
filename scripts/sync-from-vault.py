@@ -17,6 +17,17 @@ before anything is written if one is found. This runs identically for both
 audiences. Output-path collisions abort too. Public notes that wikilink to
 un-opted-in vault notes print a WARN line (or abort with --strict).
 
+Retraction (public audience): a retracted note (`retracted: true` or
+`status: retracted`) is never copied. If it is opted in with `mindblank: true`
+and has an `id`, its published copy is replaced by a frontmatter-only tombstone
+stub at the same path (id, retracted: true, status: retracted, publish: false,
+no body). Quartz does not build the stub, and build_manifest.py emits the
+{id, status: "retracted"} tombstone from it. A retracted note without an id is
+pruned as before. An id that is the template placeholder (`replace-with-stable-kebab-slug`,
+any case) or not a kebab-case slug gets no stub either: the copy is pruned and a
+stderr warning names the file. Stubs do not count as selected notes for the
+empty-vault guard.
+
 Usage: scripts/sync-from-vault.py [--vault ~/vaults/polyhydra] [--content DIR]
                                   [--dry-run] [--strict]
        scripts/sync-from-vault.py --audience private --db PATH
@@ -55,6 +66,14 @@ IMPORT_KEY_ENV = "RUNBOOK_IMPORT_KEY"
 FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 PUBLISH = re.compile(r"^mindblank:[ \t]*(true|yes)[ \t]*$", re.M | re.I)
 PRIVATE = re.compile(r"^mindblank:[ \t]*([\"']?)private\1[ \t]*$", re.M | re.I)
+# Both run on the frontmatter group only (never the body). Values may be quoted
+# and may carry a trailing YAML comment, matching what build_manifest.py reads.
+RETRACTED_FLAG = re.compile(
+    r"^retracted:[ \t]*([\"']?)(true|yes)\1[ \t]*(?:#.*)?$", re.M | re.I
+)
+RETRACTED_STATUS = re.compile(
+    r"^status:[ \t]*([\"']?)retracted\1[ \t]*(?:#.*)?$", re.M | re.I
+)
 QUARTZ_PUBLISH = re.compile(r"^publish:\s*true\s*$", re.M | re.I)
 EMBED = re.compile(r"!\[\[([^\]|#]+)")
 WIKILINK = re.compile(r"!?\[\[([^\]|#^\n]+)")
@@ -157,12 +176,19 @@ def normalize_eol(text: str) -> str:
 def audience_of(text: str) -> str | None:
     """Which audience a note opts into, or None.
 
+    A retracted note (`retracted: true` or `status: retracted`) opts into
+    nothing, even with a `mindblank:` marker, so it is never copied anywhere.
+    A previously published copy is replaced by a tombstone stub (see
+    tombstone_id) or pruned on the next sync.
+
     Private is checked first, so a note carrying both markers can only be
     selected for private and never leaks into the public content/ tree.
     """
     text = normalize_eol(text)
     m = FRONTMATTER.match(text)
     if not m:
+        return None
+    if RETRACTED_FLAG.search(m.group(1)) or RETRACTED_STATUS.search(m.group(1)):
         return None
     if PRIVATE.search(m.group(1)):
         return "private"
@@ -452,6 +478,81 @@ def _write_private(
 
 
 # ---------------------------------------------------------------------------
+# Retraction tombstones (public audience).
+# ---------------------------------------------------------------------------
+
+# A stub id must be a kebab-case slug, so the stub never needs YAML escaping.
+TOMBSTONE_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+# Same pattern as build_manifest.PLACEHOLDER_RE (any case, quotes and a trailing
+# comment tolerated). The template placeholder never gets a stub.
+TOMBSTONE_PLACEHOLDER = re.compile(
+    r"([\"']?)" + re.escape("replace-with-stable-kebab-slug") + r"\1\s*(?:#.*)?", re.IGNORECASE
+)
+
+
+def _strip_comment(v: str) -> str:
+    """Drop a trailing ` # comment`; a quoted value ends at its closing quote.
+    Mirrors build_manifest.py _strip_comment, which reads the stub back."""
+    if v[:1] in ("\"", "'"):
+        end = v.find(v[0], 1)
+        return v[: end + 1] if end != -1 else v
+    if " #" in v:
+        return v.split(" #", 1)[0].strip()
+    return v
+
+
+def _id_value(fm_text: str) -> str | None:
+    """The `id:` value as build_manifest.py reads it (comment dropped, quotes removed)."""
+    pat = re.compile(r"^id[ \t]*:[ \t]*(.*?)[ \t]*$")
+    for line in fm_text.split("\n"):
+        m = pat.match(line)
+        if m:
+            return _unquote(_strip_comment(m.group(1).strip())).strip() or None
+    return None
+
+
+def tombstone_id(text: str) -> str | None:
+    """The id a retracted note keeps as a public tombstone stub, or None.
+
+    None means the note is only pruned (not opted in with `mindblank: true`,
+    `mindblank: private`, no retraction marker, or no id). The id is returned
+    even when it cannot be stubbed; see stub_id_rejection.
+    """
+    m = FRONTMATTER.match(normalize_eol(text))
+    if not m:
+        return None
+    fm_text = m.group(1)
+    if not (RETRACTED_FLAG.search(fm_text) or RETRACTED_STATUS.search(fm_text)):
+        return None
+    if PRIVATE.search(fm_text) or not PUBLISH.search(fm_text):
+        return None
+    return _id_value(fm_text)
+
+
+def stub_id_rejection(note_id: str) -> str | None:
+    """Why this id must not produce a tombstone stub, or None if it may.
+
+    The template placeholder (any case, quoted or with a trailing comment) would
+    make build_manifest.py exit 1 for the whole build. Anything that is not a
+    kebab-case slug would need escaping that build_manifest._scalar does not do.
+    """
+    if TOMBSTONE_PLACEHOLDER.fullmatch(note_id):
+        return "the template placeholder id"
+    if not TOMBSTONE_SLUG.fullmatch(note_id):
+        return "not a kebab-case slug"
+    return None
+
+
+def tombstone_text(note_id: str) -> str:
+    """Frontmatter-only stub: no title, body, tags or other metadata."""
+    if stub_id_rejection(note_id) is not None:
+        raise ValueError(f"no tombstone stub for id {note_id!r}")
+    # Double-quoted so a slug such as true, false or null still reads back as a string
+    # in build_manifest.py (_scalar strips the quotes). The slug needs no escaping.
+    return f'---\nid: "{note_id}"\nretracted: true\nstatus: retracted\npublish: false\n---\n'
+
+
+# ---------------------------------------------------------------------------
 # Sync driver
 # ---------------------------------------------------------------------------
 
@@ -481,6 +582,23 @@ def sync(
     files = [p for p in walk(vault) if p.is_file()]
     md_texts = {p: p.read_bytes().decode("utf-8", errors="replace") for p in files if p.suffix == ".md"}
     published = {p for p, text in md_texts.items() if audience_of(text) == audience}
+    # Public only: a retracted, opted-in note with an id keeps a stub at its output path.
+    stub_ids: dict[Path, str] = {}
+    if audience == "public":
+        for p, text in md_texts.items():
+            if p not in published:
+                nid = tombstone_id(text)
+                if nid is not None:
+                    reason = stub_id_rejection(nid)
+                    if reason is None:
+                        stub_ids[p] = nid
+                    else:
+                        # No stub: the copy is not in `wanted`, so the prune pass removes it.
+                        print(
+                            f"warning: no tombstone stub for {p.relative_to(vault).as_posix()}: "
+                            f"id {nid!r} is {reason}; pruning its copy",
+                            file=sys.stderr,
+                        )
 
     attachments_by_name: dict[str, list[Path]] = {}
     for p in files:
@@ -491,14 +609,19 @@ def sync(
     for p in md_texts:
         stems.setdefault(p.stem.casefold(), []).append(p)
 
-    outputs: dict[Path, Path] = {}  # output relative path -> source file
+    outputs: dict[Path, Path] = {}  # selected notes and attachments: output path -> source
+    # Tombstone stubs are not selected notes, so they stay out of `outputs` (the
+    # empty-vault guard counts only `outputs`).
+    stub_outputs: dict[Path, Path] = {}
+    claimed: dict[Path, Path] = {}  # every output path, for collision checks
     problems: list[str] = []
     warnings: list[str] = []
 
-    def claim(rel: Path, src: Path) -> None:
-        prev = outputs.get(rel)
+    def claim(rel: Path, src: Path, table: dict[Path, Path]) -> None:
+        prev = claimed.get(rel)
         if prev is None:
-            outputs[rel] = src
+            claimed[rel] = src
+            table[rel] = src
         elif prev != src:
             problems.append(
                 f"output collision at {rel.as_posix()}: "
@@ -513,11 +636,11 @@ def sync(
         if audience == "private":
             slug = slug_for(vault, p)
             if slug:
-                claim(Path(slug), p)
+                claim(Path(slug), p, outputs)
             else:
                 problems.append(f"{where}: cannot derive a slug from the path")
         else:
-            claim(note_rel(vault, p), p)
+            claim(note_rel(vault, p), p, outputs)
 
             for raw in WIKILINK.findall(text):
                 target = raw.strip()
@@ -537,7 +660,14 @@ def sync(
             if len(hits) > 1:
                 problems.append(f"{where}: ambiguous attachment {name.strip()!r} matches {len(hits)} files")
             elif hits:
-                claim(Path("attachments") / hits[0].name, hits[0])
+                claim(Path("attachments") / hits[0].name, hits[0], outputs)
+
+    stub_texts: dict[Path, str] = {}
+    for p in sorted(stub_ids):
+        where = p.relative_to(vault).as_posix()
+        stub_texts[p] = tombstone_text(stub_ids[p])
+        problems.extend(scan(where, stub_texts[p]))
+        claim(note_rel(vault, p), p, stub_outputs)
 
     for rel, src in sorted(outputs.items()):
         if src.suffix != ".md":
@@ -593,6 +723,14 @@ def sync(
                 dst.write_bytes(render_note(md_texts[src]).encode("utf-8"))
             else:
                 dst.write_bytes(src.read_bytes())
+
+    for rel, src in sorted(stub_outputs.items()):
+        dst = content / rel
+        wanted.add(dst)
+        print(f"tombstone {rel.as_posix()}")
+        if not dry_run:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(stub_texts[src].encode("utf-8"))
 
     if content.is_dir():
         for existing in sorted(content.rglob("*")):
