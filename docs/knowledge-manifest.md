@@ -1,0 +1,105 @@
+# Knowledge manifest (`knowledge-manifest/1`)
+
+A versioned, machine-readable index of the published field notes, for agents
+and feed readers. It sits next to the RSS feed and sitemap that Quartz already
+emits:
+
+| Feed | Path | Source |
+| --- | --- | --- |
+| RSS | `/index.xml` | Quartz `ContentIndex` (`enableRSS`) |
+| Sitemap | `/sitemap.xml` | Quartz `ContentIndex` (`enableSiteMap`) |
+| Knowledge manifest | `/static/knowledge-manifest.json` | `scripts/build_manifest.py` |
+
+RSS and the sitemap are reused as they are. The manifest adds stable IDs,
+hashes, provenance, supersession and retraction, which those feeds do not carry.
+
+## Build
+
+```sh
+python3 -I scripts/build_manifest.py          # writes quartz/static/knowledge-manifest.json
+python3 -I scripts/build_manifest.py --content DIR --out FILE --base-url URL   # tests and previews
+```
+
+- Stdlib only. The frontmatter parser is minimal: `key: scalar`,
+  `key: [a, b]` and `key:` followed by `- item` lines.
+- The output is written to `quartz/static/`, which Quartz's `Static` emitter
+  copies to `public/static/`. Nothing is written under `content/`.
+- `--base-url` defaults to `baseUrl` in `quartz.config.ts`.
+- Output is deterministic: entries sorted by `id`, keys sorted, two-space
+  indent, no timestamps. Identical input gives byte-identical output.
+- Directories named `private`, `templates` and `.obsidian` are skipped, as in
+  the `ignorePatterns` of `quartz.config.ts`.
+
+Exit codes: `0` success; `1` a duplicate `id` (nothing is written); `2` bad input.
+
+## Frontmatter consumed
+
+Notes opt in by carrying an `id`. Notes without one are skipped with a warning
+on stderr.
+
+| Key | Used for |
+| --- | --- |
+| `id` | stable slug, the entry key (required) |
+| `title` | `title` |
+| `status` | `status` (`draft`, `review`, `published`, `retracted`) |
+| `canonical_source` | `canonical_source` |
+| `canonical_revision` | `canonical_revision` |
+| `supersedes` | `supersedes` and, inverted, `superseded_by` |
+| `retracted` | makes the note a tombstone when `true` |
+
+No other key is read. Keys such as `email`, `visibility`, `type`, `review_date`
+or any private key never reach the output. The allowlist is explicit in the
+code, so a new key does not leak by default. The note body contributes only a
+sha256, never its text.
+
+## Schema
+
+```json
+{
+  "entries": [
+    {
+      "canonical_revision": "r2",
+      "canonical_source": "vault/some-note",
+      "id": "some-note",
+      "path": "linux/Some Note.md",
+      "sha256": "<sha256 of the note body, LF-normalised>",
+      "status": "published",
+      "superseded_by": ["newer-note"],
+      "supersedes": [],
+      "title": "Some Note",
+      "url": "https://notes.polyhydra.app/linux/Some-Note"
+    },
+    { "id": "withdrawn-note", "status": "retracted" }
+  ],
+  "schema": "knowledge-manifest/1"
+}
+```
+
+- `schema` is always `knowledge-manifest/1`. A breaking change gets a new value.
+- Missing optional values are `null`; `supersedes` and `superseded_by` are
+  always arrays.
+- `url` is `baseUrl` plus the Quartz slug, using the same slug rules as Quartz.
+  `index.md` maps to the site root.
+- `superseded_by` is computed from the other non-retracted entries whose
+  `supersedes` list names this `id`. A retracted note does not supersede
+  anything.
+- A retracted note (`retracted: true`, or `status: retracted`) appears only as a
+  tombstone `{id, status: "retracted"}`. Its URL, hash and provenance are not
+  published.
+- Entries are sorted by `id`. Consumers should treat `status` as authoritative
+  and filter for `published` where they need only live content.
+
+## Review before public release
+
+The manifest is reviewed in a pull request before any public release.
+
+1. Regenerate `quartz/static/knowledge-manifest.json` in the PR branch.
+2. Review the diff. Check that every new entry is intended to be public, that
+   `canonical_*` values are correct, and that every retraction and supersession
+   is deliberate.
+3. Confirm that no value that should be private appears in the file.
+4. The PR goes to `dev`. Publication to `main` is a separate step that needs the
+   operator's approval, as for any other content change.
+
+CI runs `python3 -I -m unittest discover -s tests`, which covers the contract
+tests in `tests/test_build_manifest.py`, and `npx quartz build`.
