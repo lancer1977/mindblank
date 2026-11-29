@@ -7,6 +7,7 @@ checks hardcoded expectations. The real content/ tree is never read or written.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -286,6 +287,128 @@ class ParserAndSlugTests(ManifestTestCase):
         self.note("linux/two.md", ["id: same-id", "title: Two", "draft: true"])
         self.assertEqual(self.run_script().returncode, 1)
         self.assertFalse(self.out.exists())
+
+
+class TemplatePlaceholderTests(ManifestTestCase):
+    """Issue #35 part 1: a note copied from templates/ without editing its id
+    must fail the build naming the file, and write nothing."""
+
+    PLACEHOLDER = "replace-with-stable-kebab-slug"  # hardcoded on purpose
+
+    def test_templates_still_ship_the_placeholder_id(self) -> None:
+        for name in ("article.md", "project-showcase.md"):
+            text = (REPO / "templates" / name).read_text(encoding="utf-8")
+            m = re.search(r"^id:[ \t]*(\S+)[ \t]*$", text, re.M)
+            self.assertIsNotNone(m, f"no id line in templates/{name}")
+            self.assertEqual(m.group(1), self.PLACEHOLDER, f"templates/{name} id changed")
+
+    def test_placeholder_id_exits_1_names_file_and_writes_nothing(self) -> None:
+        self.note("linux/copied.md", [f"id: {self.PLACEHOLDER}", "title: Copied"])
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("linux/copied.md", result.stderr)
+        self.assertIn("template placeholder", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_two_placeholder_copies_report_placeholder_not_duplicate(self) -> None:
+        self.note("linux/one.md", [f"id: {self.PLACEHOLDER}", "title: One"])
+        self.note("linux/two.md", [f"id: {self.PLACEHOLDER}", "title: Two"])
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("linux/one.md", result.stderr)
+        self.assertIn("linux/two.md", result.stderr)
+        self.assertNotIn("duplicate id", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_placeholder_tombstone_also_fails(self) -> None:
+        self.note("linux/gone.md", [f"id: {self.PLACEHOLDER}", "title: Gone", "retracted: yes"])
+        result = self.run_script()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("linux/gone.md", result.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_unpublished_placeholder_note_does_not_block(self) -> None:
+        self.note("linux/draft.md", [f"id: {self.PLACEHOLDER}", "title: Draft", "draft: true"])
+        self.note("linux/ok.md", ["id: ok-note", "title: OK"])
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([e["id"] for e in json.loads(self.out.read_text())["entries"]], ["ok-note"])
+
+
+class RetractedFlagAlignmentTests(ManifestTestCase):
+    """Issue #35 part 2: retracted must match sync-from-vault.py RETRACTED_FLAG."""
+
+    def assertTombstone(self, value_line: str) -> None:
+        self.note("linux/old.md", ["id: old-tip", "title: Old", value_line])
+        self.assertEqual(self.build()["entries"], [{"id": "old-tip", "status": "retracted"}])
+
+    def test_retracted_yes_is_tombstone(self) -> None:
+        self.assertTombstone("retracted: yes")
+
+    def test_retracted_quoted_upper_yes_is_tombstone(self) -> None:
+        self.assertTombstone('retracted: "YES"')
+
+    def test_retracted_true_with_trailing_comment_is_tombstone(self) -> None:
+        self.assertTombstone("retracted: true # gone")
+
+    def test_retracted_no_is_not_tombstone(self) -> None:
+        self.note("linux/kept.md", ["id: kept-note", "title: Kept", "retracted: no"])
+        entry = self.build()["entries"][0]
+        self.assertEqual(entry["id"], "kept-note")
+        self.assertEqual(entry["status"], "published")
+        self.assertEqual(entry["title"], "Kept")
+
+
+    def test_retracted_exact_sync_script_cases(self) -> None:
+        """Each case is hardcoded against sync-from-vault.py RETRACTED_FLAG /
+        RETRACTED_STATUS (which run on raw frontmatter lines, re.I)."""
+        tombstones = [
+            ["retracted: Yes"],
+            ["retracted: 'true'"],
+            ['retracted: "yes" # gone'],
+            ["retracted:yes"],
+            ["Retracted: true"],  # key case-insensitive in sync
+            ["retracted: true", "retracted: false"],  # any matching line wins
+            ["status: Retracted"],
+            ['status: "retracted" # gone'],
+            ["status: RETRACTED"],
+        ]
+        for i, fm in enumerate(tombstones):
+            with self.subTest(fm=fm):
+                self.note(f"linux/t{i}.md", [f"id: t-{i}", "title: T", *fm])
+        data = self.build()
+        self.assertEqual(
+            [e for e in data["entries"] if e.get("status") != "retracted"], [])
+        self.assertEqual(len(data["entries"]), len(tombstones))
+
+    def test_retracted_values_sync_script_does_not_match_stay_published(self) -> None:
+        kept = [
+            ["retracted: no"],
+            ["retracted: false"],
+            ['retracted: " yes "'],  # inner whitespace: sync does not match
+            ['retracted: "true # gone"'],  # comment inside quotes: sync does not match
+            ["retracted: \"yes'"],  # mismatched quotes
+            ["retracted : true"],  # space before colon: sync does not match
+            ["retracted: truely"],
+        ]
+        for i, fm in enumerate(kept):
+            self.note(f"linux/k{i}.md", [f"id: k-{i}", "title: K", *fm])
+        data = self.build()
+        self.assertEqual(len(data["entries"]), len(kept))
+        self.assertEqual({e["status"] for e in data["entries"]}, {"published"})
+
+    def test_placeholder_id_cannot_be_bypassed_by_case_or_quotes(self) -> None:
+        for i, idline in enumerate([
+            'id: "Replace-With-Stable-Kebab-Slug"',
+            "id:   REPLACE-WITH-STABLE-KEBAB-SLUG   ",
+            "id: 'replace-with-stable-kebab-slug' # copied",
+        ]):
+            with self.subTest(idline=idline):
+                self.note("linux/p.md", [idline, "title: P"])
+                result = self.run_script()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("linux/p.md", result.stderr)
+                self.assertFalse(self.out.exists())
 
 
 if __name__ == "__main__":
