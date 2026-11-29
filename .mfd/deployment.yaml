@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "ownership": {
-    "deployment_owner": "lancer1977",
+    "deployment_owner": "lancer1977. Approval point: a human merges the dev -> main PR (AGENTS.md); the github-pages environment itself has only a deployment branch policy and no required reviewers",
     "source_path": ".github/workflows/deploy.yml"
   },
   "environments": [
@@ -21,10 +21,10 @@
     }
   ],
   "rollback": {
-    "reference": "README.md#recovering-from-an-incorrect-sync: git revert on dev, then promote to main; Pages redeploys from main"
+    "reference": "README.md#recovering-from-an-incorrect-sync: restore the bad content/ sync with path-scoped git commands and commit on dev; publishing is a separate step from main (Pages redeploys on push to main). If a bad sync is already deployed from main, ask the maintainer before reverting main"
   },
   "drift": {
-    "command": "git status --porcelain -- .mfd .github/workflows quartz.config.ts",
-    "expectation": "Empty output on the main commit that was deployed; any change to deploy.yml or the Quartz baseUrl is reported on the owning issue before promotion"
+    "command": "DEPLOYED=$(gh api 'repos/lancer1977/mindblank/deployments?environment=github-pages&per_page=1' --jq '.[0].sha') && git fetch origin main && git diff --quiet \"$DEPLOYED\" origin/main -- .github/workflows quartz.config.ts .node-version",
+    "expectation": "Exit 0: the deploy workflow, Quartz config and Node version on origin/main match the last github-pages deployment. A non-zero exit means they changed since that deploy (or the deployed SHA is unreachable); report it on the owning issue before promotion. Read-only: no working-tree state is consulted"
   }
 }
