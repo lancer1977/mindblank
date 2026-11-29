@@ -45,7 +45,10 @@ Notes that fail any of these are omitted entirely: no entry, no URL, no hash,
 and they are not counted in `superseded_by`. The one exception is a retracted
 note, which is kept as a tombstone `{id, status: "retracted"}` regardless of its
 other flags, because retraction usually also unpublishes the note. A retracted
-note in an ignored or hidden path is not listed. Duplicate-id checking covers
+note in an ignored or hidden path is not listed. The publication checks (`draft`,
+`publish`, `status`, `visibility`) read the value after dropping a trailing
+` # comment` and matching quotes, so `draft: "true" # awaiting review` counts as
+`true`. Duplicate-id checking covers
 every note that carries an `id`, listed or not.
 
 A listed or tombstoned note whose `id` is the template placeholder
@@ -110,6 +113,24 @@ sha256, never its text.
 - A retracted note (`retracted: true`, or `status: retracted`) appears only as a
   tombstone `{id, status: "retracted"}`. Its URL, hash and provenance are not
   published.
+- The tombstone reaches this script through the sync. When `sync-from-vault.py`
+  sees a retracted note that has `mindblank: true` and an `id`, it replaces the
+  published copy in `content/` with a frontmatter-only stub at the same path:
+
+  ```markdown
+  ---
+  id: <the note's id>
+  retracted: true
+  status: retracted
+  publish: false
+  ---
+  ```
+
+  The stub has no body, title, tags or other metadata. Quartz does not build it,
+  since `publish: false` excludes it. This script reads the stub back and emits the
+  tombstone above. A retracted note without an `id` is removed from `content/`
+  instead, and produces no tombstone. Stubs are not selected notes for the sync's
+  empty-vault guard.
 - Entries are sorted by `id`. Every non-tombstone entry has `status: published`.
 
 ## Review before public release

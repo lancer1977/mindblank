@@ -220,6 +220,25 @@ class PublicationFilterTests(ManifestTestCase):
         self.note("linux/b.md", ["id: b-note", "title: B", 'publish: "true"'])
         self.assertEqual(self.ids(), ["a-note", "b-note"])
 
+    def test_quoted_flags_with_trailing_comments_are_read_by_value(self) -> None:
+        """Issue #40: quotes and a trailing ` # comment` must not hide a publication flag."""
+        self.note("linux/draft-comment.md", ["id: draft-comment", "title: D",
+                                             'draft: "true" # awaiting review'])
+        self.note("linux/draft-upper.md", ["id: draft-upper", "title: D", "draft: 'TRUE'"])
+        self.note("linux/publish-quoted-false.md", ["id: publish-quoted-false", "title: P",
+                                                    'publish: "false"'])
+        self.note("linux/unlisted-quoted.md", ["id: unlisted-quoted", "title: U",
+                                               'visibility: "unlisted" # not for the list'])
+        self.note("linux/draft-false.md", ["id: draft-false-comment", "title: K",
+                                           "draft: false # kept"])
+        self.note("linux/ok-quoted.md", ["id: ok-quoted", "title: OK",
+                                         'publish: "true"', 'status: "published" # ok',
+                                         'visibility: "public" # ok'])
+        self.assertEqual(sorted(self.ids()), ["draft-false-comment", "ok-quoted"])
+        raw = self.out.read_text(encoding="utf-8")
+        for leaked in ("draft-comment", "draft-upper", "publish-quoted-false", "unlisted-quoted"):
+            self.assertNotIn(leaked, raw)
+
     def test_ignored_and_hidden_paths_are_not_listed(self) -> None:
         self.note("linux/ok.md", ["id: ok-note", "title: OK"])
         self.note("private/secret.md", ["id: private-note", "title: P"])
