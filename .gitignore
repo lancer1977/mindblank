@@ -11,7 +11,8 @@ replit.nix
 .serena/
 __pycache__/
 .build-check/
-.claude/
+.claude/*
+!.claude/commands/
 runbook.db
 *.db
 *.db-journal
