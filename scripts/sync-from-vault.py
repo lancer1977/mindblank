@@ -55,6 +55,8 @@ IMPORT_KEY_ENV = "RUNBOOK_IMPORT_KEY"
 FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.S)
 PUBLISH = re.compile(r"^mindblank:[ \t]*(true|yes)[ \t]*$", re.M | re.I)
 PRIVATE = re.compile(r"^mindblank:[ \t]*([\"']?)private\1[ \t]*$", re.M | re.I)
+RETRACTED_FLAG = re.compile(r"^retracted:[ \t]*(true|yes)[ \t]*$", re.M | re.I)
+RETRACTED_STATUS = re.compile(r"^status:[ \t]*([\"']?)retracted\1[ \t]*$", re.M | re.I)
 QUARTZ_PUBLISH = re.compile(r"^publish:\s*true\s*$", re.M | re.I)
 EMBED = re.compile(r"!\[\[([^\]|#]+)")
 WIKILINK = re.compile(r"!?\[\[([^\]|#^\n]+)")
@@ -157,12 +159,18 @@ def normalize_eol(text: str) -> str:
 def audience_of(text: str) -> str | None:
     """Which audience a note opts into, or None.
 
+    A retracted note (`retracted: true` or `status: retracted`) opts into
+    nothing, even with a `mindblank:` marker, so it is never copied anywhere
+    and a previously published copy is pruned on the next sync.
+
     Private is checked first, so a note carrying both markers can only be
     selected for private and never leaks into the public content/ tree.
     """
     text = normalize_eol(text)
     m = FRONTMATTER.match(text)
     if not m:
+        return None
+    if RETRACTED_FLAG.search(m.group(1)) or RETRACTED_STATUS.search(m.group(1)):
         return None
     if PRIVATE.search(m.group(1)):
         return "private"
