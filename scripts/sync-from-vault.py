@@ -547,7 +547,9 @@ def tombstone_text(note_id: str) -> str:
     """Frontmatter-only stub: no title, body, tags or other metadata."""
     if stub_id_rejection(note_id) is not None:
         raise ValueError(f"no tombstone stub for id {note_id!r}")
-    return f"---\nid: {note_id}\nretracted: true\nstatus: retracted\npublish: false\n---\n"
+    # Double-quoted so a slug such as true, false or null still reads back as a string
+    # in build_manifest.py (_scalar strips the quotes). The slug needs no escaping.
+    return f'---\nid: "{note_id}"\nretracted: true\nstatus: retracted\npublish: false\n---\n'
 
 
 # ---------------------------------------------------------------------------

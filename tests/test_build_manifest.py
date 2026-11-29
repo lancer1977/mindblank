@@ -163,6 +163,39 @@ class RetractionAndSupersessionTests(ManifestTestCase):
         self.assertEqual(by_id["b-note"]["superseded_by"], ["a-note"])
         self.assertEqual(by_id["c-note"], {"id": "c-note", "status": "retracted"})
 
+    # Issue #44: unindented `- item` lines directly under `supersedes:` are accepted.
+    def test_unindented_supersedes_matches_indented_form(self) -> None:
+        self.note("linux/a.md", ["id: a-note", "title: A", "supersedes:", "  - b-note"])
+        self.note("linux/b.md", ["id: b-note", "title: B"])
+        indented = self.build()["entries"]
+        self.note("linux/a.md", ["id: a-note", "title: A", "supersedes:", "- b-note"])
+        unindented = self.build()["entries"]
+        self.assertEqual(unindented, indented)
+        by_id = {e["id"]: e for e in unindented}
+        self.assertEqual(by_id["a-note"]["supersedes"], ["b-note"])
+        self.assertEqual(by_id["b-note"]["superseded_by"], ["a-note"])
+
+    def test_unindented_supersedes_stops_at_next_top_level_key(self) -> None:
+        self.note("linux/a.md", ["id: a-note", "supersedes:", "- b-note", "- c-note", "title: A"])
+        self.note("linux/b.md", ["id: b-note", "title: B"])
+        self.note("linux/c.md", ["id: c-note", "title: C"])
+        by_id = {e["id"]: e for e in self.build()["entries"]}
+        self.assertEqual(by_id["a-note"]["title"], "A")
+        self.assertEqual(by_id["a-note"]["supersedes"], ["b-note", "c-note"])
+        self.assertEqual(by_id["b-note"]["superseded_by"], ["a-note"])
+        self.assertEqual(by_id["c-note"]["superseded_by"], ["a-note"])
+
+    # Issue #44: the stub form written by sync-from-vault.py with a quoted id.
+    def test_quoted_scalar_looking_id_reads_back_as_string_tombstone(self) -> None:
+        self.note("linux/true.md", ['id: "true"', "retracted: true", "status: retracted", "publish: false"],
+                  raw=True)
+        self.note("linux/null.md", ['id: "null"', "retracted: true", "status: retracted", "publish: false"],
+                  raw=True)
+        self.assertEqual(self.build()["entries"], [
+            {"id": "null", "status": "retracted"},
+            {"id": "true", "status": "retracted"},
+        ])
+
 
 class ValidationTests(ManifestTestCase):
     def test_duplicate_id_exits_1_and_writes_nothing(self) -> None:
