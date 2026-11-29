@@ -23,7 +23,10 @@ and has an `id`, its published copy is replaced by a frontmatter-only tombstone
 stub at the same path (id, retracted: true, status: retracted, publish: false,
 no body). Quartz does not build the stub, and build_manifest.py emits the
 {id, status: "retracted"} tombstone from it. A retracted note without an id is
-pruned as before. Stubs do not count as selected notes for the empty-vault guard.
+pruned as before. An id that is the template placeholder (`replace-with-stable-kebab-slug`,
+any case) or not a kebab-case slug gets no stub either: the copy is pruned and a
+stderr warning names the file. Stubs do not count as selected notes for the
+empty-vault guard.
 
 Usage: scripts/sync-from-vault.py [--vault ~/vaults/polyhydra] [--content DIR]
                                   [--dry-run] [--strict]
@@ -478,7 +481,13 @@ def _write_private(
 # Retraction tombstones (public audience).
 # ---------------------------------------------------------------------------
 
-TOMBSTONE_PLAIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+# A stub id must be a kebab-case slug, so the stub never needs YAML escaping.
+TOMBSTONE_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+# Same pattern as build_manifest.PLACEHOLDER_RE (any case, quotes and a trailing
+# comment tolerated). The template placeholder never gets a stub.
+TOMBSTONE_PLACEHOLDER = re.compile(
+    r"([\"']?)" + re.escape("replace-with-stable-kebab-slug") + r"\1\s*(?:#.*)?", re.IGNORECASE
+)
 
 
 def _strip_comment(v: str) -> str:
@@ -506,7 +515,8 @@ def tombstone_id(text: str) -> str | None:
     """The id a retracted note keeps as a public tombstone stub, or None.
 
     None means the note is only pruned (not opted in with `mindblank: true`,
-    `mindblank: private`, no retraction marker, or no id).
+    `mindblank: private`, no retraction marker, or no id). The id is returned
+    even when it cannot be stubbed; see stub_id_rejection.
     """
     m = FRONTMATTER.match(normalize_eol(text))
     if not m:
@@ -519,10 +529,25 @@ def tombstone_id(text: str) -> str | None:
     return _id_value(fm_text)
 
 
+def stub_id_rejection(note_id: str) -> str | None:
+    """Why this id must not produce a tombstone stub, or None if it may.
+
+    The template placeholder (any case, quoted or with a trailing comment) would
+    make build_manifest.py exit 1 for the whole build. Anything that is not a
+    kebab-case slug would need escaping that build_manifest._scalar does not do.
+    """
+    if TOMBSTONE_PLACEHOLDER.fullmatch(note_id):
+        return "the template placeholder id"
+    if not TOMBSTONE_SLUG.fullmatch(note_id):
+        return "not a kebab-case slug"
+    return None
+
+
 def tombstone_text(note_id: str) -> str:
     """Frontmatter-only stub: no title, body, tags or other metadata."""
-    value = note_id if TOMBSTONE_PLAIN_ID.fullmatch(note_id) else json.dumps(note_id, ensure_ascii=False)
-    return f"---\nid: {value}\nretracted: true\nstatus: retracted\npublish: false\n---\n"
+    if stub_id_rejection(note_id) is not None:
+        raise ValueError(f"no tombstone stub for id {note_id!r}")
+    return f"---\nid: {note_id}\nretracted: true\nstatus: retracted\npublish: false\n---\n"
 
 
 # ---------------------------------------------------------------------------
@@ -562,7 +587,16 @@ def sync(
             if p not in published:
                 nid = tombstone_id(text)
                 if nid is not None:
-                    stub_ids[p] = nid
+                    reason = stub_id_rejection(nid)
+                    if reason is None:
+                        stub_ids[p] = nid
+                    else:
+                        # No stub: the copy is not in `wanted`, so the prune pass removes it.
+                        print(
+                            f"warning: no tombstone stub for {p.relative_to(vault).as_posix()}: "
+                            f"id {nid!r} is {reason}; pruning its copy",
+                            file=sys.stderr,
+                        )
 
     attachments_by_name: dict[str, list[Path]] = {}
     for p in files:

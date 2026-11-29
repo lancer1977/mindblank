@@ -75,7 +75,7 @@ live, set `mindblank: true`, `status: published` and `visibility: public` togeth
   it still has `mindblank: true`.
 - On the next sync, a previously published copy of a retracted note is replaced in
   `content/` by a tombstone stub, if the note has an `id`. Without an `id` the copy is
-  removed instead. Check the `tombstone` and `remove` lines of a `--dry-run` before the
+  removed instead, and so is the copy of a note whose id is still the template placeholder (`replace-with-stable-kebab-slug`, any case) or is not a kebab-case slug, which gets no stub and a stderr warning naming the file. Check the `tombstone` and `remove` lines of a `--dry-run` before the
   real run.
 - The stub is frontmatter only, at the same path the copy had. It keeps the note's
   `id` and adds `retracted: true`, `status: retracted` and `publish: false`. It has no
