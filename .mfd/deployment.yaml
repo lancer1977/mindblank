@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "ownership": {
+    "deployment_owner": "lancer1977",
+    "source_path": ".github/workflows/deploy.yml"
+  },
+  "environments": [
+    {
+      "name": "github-pages",
+      "approval_required": true
+    }
+  ],
+  "artifact": {
+    "immutable": true,
+    "convention": "GitHub Pages artifact built from the main commit SHA: npx quartz build writes public/, uploaded with actions/upload-pages-artifact@v3 and published with actions/deploy-pages@v4"
+  },
+  "smoke_checks": [
+    {
+      "name": "pages-url-reachable",
+      "command": "curl -fsSI https://notes.polyhydra.app/"
+    }
+  ],
+  "rollback": {
+    "reference": "README.md#recovering-from-an-incorrect-sync: git revert on dev, then promote to main; Pages redeploys from main"
+  },
+  "drift": {
+    "command": "git status --porcelain -- .mfd .github/workflows quartz.config.ts",
+    "expectation": "Empty output on the main commit that was deployed; any change to deploy.yml or the Quartz baseUrl is reported on the owning issue before promotion"
+  }
+}
