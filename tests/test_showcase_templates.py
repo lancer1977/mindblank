@@ -361,7 +361,7 @@ class RetractionAndOptInSyncTests(SyncFixture):
 
 
 # Issue #40: a retracted, opted-in note with an id keeps a frontmatter-only stub.
-TOMBSTONE_STUB = "---\nid: pulled-note\nretracted: true\nstatus: retracted\npublish: false\n---\n"
+TOMBSTONE_STUB = '---\nid: "pulled-note"\nretracted: true\nstatus: retracted\npublish: false\n---\n'
 
 
 class TombstoneStubTests(SyncFixture):
@@ -523,9 +523,35 @@ class TombstoneStubTests(SyncFixture):
         self.assertNotIn("warning", err)
         self.assertEqual(
             (self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"),
-            "---\nid: replace-with-stable-kebab-slug-v2\nretracted: true\nstatus: retracted\npublish: false\n---\n",
+            '---\nid: "replace-with-stable-kebab-slug-v2"\nretracted: true\nstatus: retracted\npublish: false\n---\n',
         )
         self.assertIn("tombstone showcase/Pulled.md", out)
+
+    # Issue #44: a stub whose id reads as a YAML bool or null must stay a string.
+    def _scalar_id_round_trip(self, slug: str, expected_ids: list[str]) -> None:
+        source = self.write("Showcase/Pulled.md", showcase_note(extra=(f"id: {slug}",)))
+        self.write("Showcase/Live.md", showcase_note(title="Live", extra=("id: live-note",)))
+        self.assertEqual(self.run_sync()[0], 0)
+        source.write_bytes(showcase_note(extra=(f"id: {slug}", "retracted: true")).encode("utf-8"))
+        code, out, err = self.run_sync()
+        self.assertEqual(code, 0, err)
+        self.assertIn("tombstone showcase/Pulled.md", out)
+        self.assertEqual(
+            (self.content / "showcase" / "Pulled.md").read_text(encoding="utf-8"),
+            f'---\nid: "{slug}"\nretracted: true\nstatus: retracted\npublish: false\n---\n',
+        )
+        entries = self.manifest_entries()
+        self.assertIn({"id": slug, "status": "retracted"}, entries)
+        self.assertEqual([e["id"] for e in entries], expected_ids)
+
+    def test_stub_id_true_reads_back_as_tombstone(self) -> None:
+        self._scalar_id_round_trip("true", ["live-note", "true"])
+
+    def test_stub_id_false_reads_back_as_tombstone(self) -> None:
+        self._scalar_id_round_trip("false", ["false", "live-note"])
+
+    def test_stub_id_null_reads_back_as_tombstone(self) -> None:
+        self._scalar_id_round_trip("null", ["live-note", "null"])
 
     def test_stub_id_rejection_table_and_placeholder_pattern_matches_build_manifest(self) -> None:
         self.assertEqual(sync.TOMBSTONE_PLACEHOLDER.pattern, manifest.PLACEHOLDER_RE.pattern)

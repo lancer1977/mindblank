@@ -71,7 +71,7 @@ on stderr.
 | `publish`, `draft`, `visibility` | read to decide whether the note is listed; never emitted |
 | `canonical_source` | `canonical_source` |
 | `canonical_revision` | `canonical_revision` |
-| `supersedes` | `supersedes` and, inverted, `superseded_by` |
+| `supersedes` | `supersedes` and, inverted, `superseded_by`; block items may be indented (`  - id`) or unindented (`- id`), and the list ends at the next top-level key |
 | `retracted`, `status` | `retracted: true/yes` or `status: retracted` makes the note a tombstone (any case, optional matching quotes, optional trailing `# comment`); matched on the raw frontmatter line with the same regexes as `sync-from-vault.py` |
 
 No other key is read. Keys such as `email`, `type`, `review_date` or any
@@ -119,14 +119,15 @@ sha256, never its text.
 
   ```markdown
   ---
-  id: <the note's id>
+  id: "<the note's id>"
   retracted: true
   status: retracted
   publish: false
   ---
   ```
 
-  The stub has no body, title, tags or other metadata. Quartz does not build it,
+  The id is double-quoted so a slug such as `true`, `false` or `null` still reads
+  back as a string. The stub has no body, title, tags or other metadata. Quartz does not build it,
   since `publish: false` excludes it. This script reads the stub back and emits the
   tombstone above. A retracted note without an `id` is removed from `content/`
   instead, and produces no tombstone. Stubs are not selected notes for the sync's

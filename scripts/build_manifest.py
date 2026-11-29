@@ -108,6 +108,15 @@ def _scalar(raw: str):
     return v
 
 
+def _is_list_item(line: str, key: str) -> bool:
+    """A continuation line of a `key:` block list. Indented `  - item` lines are
+    accepted for every key. For `supersedes` only, unindented `- item` lines are
+    accepted too (standard YAML); the block ends at the next top-level key."""
+    if line[:1] in (" ", "\t") and line.lstrip().startswith("-"):
+        return True
+    return key == "supersedes" and line.startswith("- ")
+
+
 def parse_frontmatter(lines: list[str]) -> dict:
     """Minimal parser: `key: scalar`, `key: [a, b]`, and `key:` + `- item` lists."""
     data: dict = {}
@@ -123,7 +132,7 @@ def parse_frontmatter(lines: list[str]) -> dict:
         key, raw = m.group(1), m.group(2)
         if raw.strip() == "":
             items = []
-            while i < len(lines) and lines[i][:1] in (" ", "\t") and lines[i].lstrip().startswith("-"):
+            while i < len(lines) and _is_list_item(lines[i], key):
                 items.append(_scalar(lines[i].lstrip()[1:]))
                 i += 1
             data[key] = [x for x in items if x is not None] or None
