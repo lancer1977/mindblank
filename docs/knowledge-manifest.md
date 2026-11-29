@@ -69,7 +69,7 @@ on stderr.
 | `canonical_source` | `canonical_source` |
 | `canonical_revision` | `canonical_revision` |
 | `supersedes` | `supersedes` and, inverted, `superseded_by` |
-| `retracted` | makes the note a tombstone when `true` or `yes` (any case, optional quotes, optional trailing `# comment`; same rule as `sync-from-vault.py`) |
+| `retracted`, `status` | `retracted: true/yes` or `status: retracted` makes the note a tombstone (any case, optional matching quotes, optional trailing `# comment`); matched on the raw frontmatter line with the same regexes as `sync-from-vault.py` |
 
 No other key is read. Keys such as `email`, `type`, `review_date` or any
 private key never reach the output. The allowlist is explicit in the

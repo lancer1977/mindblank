@@ -359,5 +359,57 @@ class RetractedFlagAlignmentTests(ManifestTestCase):
         self.assertEqual(entry["title"], "Kept")
 
 
+    def test_retracted_exact_sync_script_cases(self) -> None:
+        """Each case is hardcoded against sync-from-vault.py RETRACTED_FLAG /
+        RETRACTED_STATUS (which run on raw frontmatter lines, re.I)."""
+        tombstones = [
+            ["retracted: Yes"],
+            ["retracted: 'true'"],
+            ['retracted: "yes" # gone'],
+            ["retracted:yes"],
+            ["Retracted: true"],  # key case-insensitive in sync
+            ["retracted: true", "retracted: false"],  # any matching line wins
+            ["status: Retracted"],
+            ['status: "retracted" # gone'],
+            ["status: RETRACTED"],
+        ]
+        for i, fm in enumerate(tombstones):
+            with self.subTest(fm=fm):
+                self.note(f"linux/t{i}.md", [f"id: t-{i}", "title: T", *fm])
+        data = self.build()
+        self.assertEqual(
+            [e for e in data["entries"] if e.get("status") != "retracted"], [])
+        self.assertEqual(len(data["entries"]), len(tombstones))
+
+    def test_retracted_values_sync_script_does_not_match_stay_published(self) -> None:
+        kept = [
+            ["retracted: no"],
+            ["retracted: false"],
+            ['retracted: " yes "'],  # inner whitespace: sync does not match
+            ['retracted: "true # gone"'],  # comment inside quotes: sync does not match
+            ["retracted: \"yes'"],  # mismatched quotes
+            ["retracted : true"],  # space before colon: sync does not match
+            ["retracted: truely"],
+        ]
+        for i, fm in enumerate(kept):
+            self.note(f"linux/k{i}.md", [f"id: k-{i}", "title: K", *fm])
+        data = self.build()
+        self.assertEqual(len(data["entries"]), len(kept))
+        self.assertEqual({e["status"] for e in data["entries"]}, {"published"})
+
+    def test_placeholder_id_cannot_be_bypassed_by_case_or_quotes(self) -> None:
+        for i, idline in enumerate([
+            'id: "Replace-With-Stable-Kebab-Slug"',
+            "id:   REPLACE-WITH-STABLE-KEBAB-SLUG   ",
+            "id: 'replace-with-stable-kebab-slug' # copied",
+        ]):
+            with self.subTest(idline=idline):
+                self.note("linux/p.md", [idline, "title: P"])
+                result = self.run_script()
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("linux/p.md", result.stderr)
+                self.assertFalse(self.out.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

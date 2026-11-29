@@ -43,9 +43,21 @@ KEY_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)\s*:\s*(.*)$")
 # A note copied from a template without editing its id must not reach the
 # manifest. tests/test_build_manifest.py asserts the templates still carry this value.
 PLACEHOLDER_ID = "replace-with-stable-kebab-slug"
-# Same truth set as sync-from-vault.py RETRACTED_FLAG: true|yes, optional matching
-# quotes, any case, optional trailing `# comment`.
-RETRACTED_TRUE = re.compile(r"([\"']?)(true|yes)\1\s*(?:#.*)?", re.IGNORECASE)
+# Tolerates what the minimal parser can leave behind: any case, surrounding
+# whitespace, matching quotes kept by `'x' # comment`, a trailing comment.
+PLACEHOLDER_RE = re.compile(
+    r"([\"']?)" + re.escape(PLACEHOLDER_ID) + r"\1\s*(?:#.*)?", re.IGNORECASE
+)
+# Byte-for-byte copies of sync-from-vault.py RETRACTED_FLAG / RETRACTED_STATUS.
+# They run on the raw frontmatter text (never the parsed dict) so quotes, case,
+# trailing `# comment`, key case and duplicate keys behave exactly as in the
+# sync script: whatever sync prunes, the manifest tombstones.
+RETRACTED_FLAG = re.compile(
+    r"^retracted:[ \t]*([\"']?)(true|yes)\1[ \t]*(?:#.*)?$", re.M | re.I
+)
+RETRACTED_STATUS = re.compile(
+    r"^status:[ \t]*([\"']?)retracted\1[ \t]*(?:#.*)?$", re.M | re.I
+)
 
 
 @dataclass
@@ -54,6 +66,7 @@ class Note:
     rel: str  # posix path relative to the content dir
     fm: dict
     body: str
+    retracted: bool = False
 
 
 # ---------------------------------------------------------------- frontmatter
@@ -152,11 +165,11 @@ def as_str_list(v) -> list[str]:
     return sorted({x.strip() for x in v if isinstance(x, str) and x.strip()})
 
 
-def is_retracted(fm: dict) -> bool:
-    r = fm.get("retracted")
-    if r is True or (isinstance(r, str) and RETRACTED_TRUE.fullmatch(r.strip())):
-        return True
-    return as_str(fm.get("status")) == "retracted"
+def is_retracted(lines: list[str]) -> bool:
+    """Same decision as sync-from-vault.py audience_of(): matched on the raw
+    frontmatter lines with the same regexes."""
+    text = "\n".join(lines)
+    return bool(RETRACTED_FLAG.search(text) or RETRACTED_STATUS.search(text))
 
 
 def is_public(fm: dict) -> bool:
@@ -209,7 +222,7 @@ def collect(content: Path) -> list[Note]:
         if note_id is None:
             print(f"warning: skipping {rel}: no id in frontmatter", file=sys.stderr)
             continue
-        notes.append(Note(id=note_id, rel=rel, fm=fm, body=body))
+        notes.append(Note(id=note_id, rel=rel, fm=fm, body=body, retracted=is_retracted(lines)))
     return notes
 
 
@@ -219,7 +232,7 @@ def placeholder_notes(notes: list[Note]) -> list[Note]:
     cannot block the build."""
     return [
         n for n in notes
-        if n.id == PLACEHOLDER_ID and (is_retracted(n.fm) or is_public(n.fm))
+        if PLACEHOLDER_RE.fullmatch(n.id) and (n.retracted or is_public(n.fm))
     ]
 
 
@@ -236,17 +249,17 @@ def build_entries(notes: list[Note], base_url: str) -> list[dict]:
     # Retracted notes stay as tombstones (id only, no URL/hash/provenance).
     # Everything else must be something the site publishes (see is_public);
     # unpublished notes contribute nothing, not even to superseded_by.
-    notes = [n for n in notes if is_retracted(n.fm) or is_public(n.fm)]
+    notes = [n for n in notes if n.retracted or is_public(n.fm)]
     superseded_by: dict[str, set[str]] = {}
     for n in notes:
-        if is_retracted(n.fm):
+        if n.retracted:
             continue  # a tombstone does not supersede anything
         for target in as_str_list(n.fm.get("supersedes")):
             superseded_by.setdefault(target, set()).add(n.id)
 
     entries: list[dict] = []
     for n in notes:
-        if is_retracted(n.fm):
+        if n.retracted:
             entries.append({"id": n.id, "status": "retracted"})
             continue
         fm = n.fm
