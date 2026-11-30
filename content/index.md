@@ -31,6 +31,7 @@ people and AI agents read and reuse them.
 ### Docker and homelab
 1. [[SQL Docker Permission Issues]]
 2. [[Mounter|Mount NAS shares on Batocera at boot]]
+3. [[HDHomeRun No Video Data - Amplifier Overload|HDHomeRun: no video data from amplifier overload]]
 
 ### Windows
 1. [[01_problem_path_length|Long paths: the problem]]
