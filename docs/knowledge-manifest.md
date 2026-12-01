@@ -4,11 +4,11 @@ A versioned, machine-readable index of the published field notes, for agents
 and feed readers. It sits next to the RSS feed and sitemap that Quartz already
 emits:
 
-| Feed | Path | Source |
-| --- | --- | --- |
-| RSS | `/index.xml` | Quartz `ContentIndex` (`enableRSS`) |
-| Sitemap | `/sitemap.xml` | Quartz `ContentIndex` (`enableSiteMap`) |
-| Knowledge manifest | `/static/knowledge-manifest.json` | `scripts/build_manifest.py` |
+| Feed               | Path                              | Source                                  |
+| ------------------ | --------------------------------- | --------------------------------------- |
+| RSS                | `/index.xml`                      | Quartz `ContentIndex` (`enableRSS`)     |
+| Sitemap            | `/sitemap.xml`                    | Quartz `ContentIndex` (`enableSiteMap`) |
+| Knowledge manifest | `/static/knowledge-manifest.json` | `scripts/build_manifest.py`             |
 
 RSS and the sitemap are reused as they are. The manifest adds stable IDs,
 hashes, provenance, supersession and retraction, which those feeds do not carry.
@@ -63,16 +63,16 @@ Exit codes: `0` success; `1` a duplicate `id` or a template placeholder `id`
 Notes opt in by carrying an `id`. Notes without one are skipped with a warning
 on stderr.
 
-| Key | Used for |
-| --- | --- |
-| `id` | stable slug, the entry key (required) |
-| `title` | `title` |
-| `status` | `status`; only `published` is listed, `retracted` makes a tombstone |
-| `publish`, `draft`, `visibility` | read to decide whether the note is listed; never emitted |
-| `canonical_source` | `canonical_source` |
-| `canonical_revision` | `canonical_revision` |
-| `supersedes` | `supersedes` and, inverted, `superseded_by`; block items may be indented (`  - id`) or unindented (`- id`), and the list ends at the next top-level key |
-| `retracted`, `status` | `retracted: true/yes` or `status: retracted` makes the note a tombstone (any case, optional matching quotes, optional trailing `# comment`); matched on the raw frontmatter line with the same regexes as `sync-from-vault.py` |
+| Key                              | Used for                                                                                                                                                                                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                             | stable slug, the entry key (required)                                                                                                                                                                                          |
+| `title`                          | `title`                                                                                                                                                                                                                        |
+| `status`                         | `status`; only `published` is listed, `retracted` makes a tombstone                                                                                                                                                            |
+| `publish`, `draft`, `visibility` | read to decide whether the note is listed; never emitted                                                                                                                                                                       |
+| `canonical_source`               | `canonical_source`                                                                                                                                                                                                             |
+| `canonical_revision`             | `canonical_revision`                                                                                                                                                                                                           |
+| `supersedes`                     | `supersedes` and, inverted, `superseded_by`; block items may be indented (`  - id`) or unindented (`- id`), and the list ends at the next top-level key                                                                        |
+| `retracted`, `status`            | `retracted: true/yes` or `status: retracted` makes the note a tombstone (any case, optional matching quotes, optional trailing `# comment`); matched on the raw frontmatter line with the same regexes as `sync-from-vault.py` |
 
 No other key is read. Keys such as `email`, `type`, `review_date` or any
 private key never reach the output. The allowlist is explicit in the
@@ -132,6 +132,7 @@ sha256, never its text.
   tombstone above. A retracted note without an `id` is removed from `content/`
   instead, and produces no tombstone. Stubs are not selected notes for the sync's
   empty-vault guard.
+
 - Entries are sorted by `id`. Every non-tombstone entry has `status: published`.
 
 ## Review before public release
