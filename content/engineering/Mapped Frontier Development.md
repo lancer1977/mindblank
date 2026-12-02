@@ -3,6 +3,7 @@ publish: true
 title: Mapped Frontier Development (MFD)
 id: mapped-frontier-development
 mindblank: true
+status: published
 description: Map product intent, delivery boundaries and verification before advancing the engineering frontier.
 tags: [engineering, methodology, mfd, verification]
 updated: 2026-12-02
@@ -51,6 +52,6 @@ This is an illustrative scenario, not a claim of a deployed product.
 
 ## How F³ fits
 
-[Functional Foundation First (F³)](./Functional-Foundation-First) is the complementary philosophy: prove a dependable foundation and useful primitives before expanding breadth or polish. MFD supplies the shared map, acceptance boundaries and evidence; F³ guides the order in which value is established.
+[[Functional Foundation First|Functional Foundation First (F³)]] is the complementary philosophy: prove a dependable foundation and useful primitives before expanding breadth or polish. MFD supplies the shared map, acceptance boundaries and evidence; F³ guides the order in which value is established.
 
 *Status: introductory public explanation of an evolving methodology. It is not a complete normative specification, a versioned tool release or an authorization policy. Editorial revision: December 2, 2026.*

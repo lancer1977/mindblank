@@ -3,6 +3,7 @@ publish: true
 title: "Functional Foundation First (F³)"
 id: functional-foundation-first
 mindblank: true
+status: published
 description: Build dependable, composable foundations before expanding product breadth or polish.
 tags: [engineering, philosophy, f3, mfd]
 updated: 2026-12-02
@@ -52,6 +53,6 @@ This is an illustrative example, not a claim about a deployed system.
 
 Distinguish reported, implemented, verified and operationally proven behavior. An open pull request or a successful agent report is not by itself proof of working software.
 
-F³ complements [Mapped Frontier Development](./Mapped-Frontier-Development): one describes the engineering priorities; the other maps outcomes, boundaries and evidence.
+F³ complements [[Mapped Frontier Development|Mapped Frontier Development]]: one describes the engineering priorities; the other maps outcomes, boundaries and evidence.
 
 *Status: owner-endorsed philosophy; the maturity progression and MVF standard are evolving proposals, not a claim of universal adoption or a released normative specification. Editorial revision: December 2, 2026.*
