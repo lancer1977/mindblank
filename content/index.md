@@ -14,6 +14,11 @@ people and AI agents read and reuse them.
 3. The site publishes an RSS feed (`/index.xml`) and a sitemap (`/sitemap.xml`),
    which the Sage knowledge service ingests so AI agents can search the same notes.
 
+## Engineering philosophy and methodology
+
+- [[Functional Foundation First|Functional Foundation First (F³)]] — dependable foundations and composable primitives.
+- [[Mapped Frontier Development|Mapped Frontier Development (MFD)]] — outcomes, boundaries, and evidence.
+
 ## Notes
 
 ### Gaming PC
