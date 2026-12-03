@@ -3,6 +3,8 @@ name: CI
 on:
   pull_request:
     branches: [dev, main]
+  push:
+    branches: [dev]
   # deploy.yml calls this workflow on push to main and deploys only if it passes.
   workflow_call:
   workflow_dispatch:
