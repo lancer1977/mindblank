@@ -1,4 +1,29 @@
 {
-  "entries": [],
+  "entries": [
+    {
+      "canonical_revision": null,
+      "canonical_source": null,
+      "id": "functional-foundation-first",
+      "path": "engineering/Functional Foundation First.md",
+      "sha256": "576376363029dcc95971aa1ed89583f030a3a7499f295daeea44bf410315dd40",
+      "status": "published",
+      "superseded_by": [],
+      "supersedes": [],
+      "title": "Functional Foundation First (F\u00b3)",
+      "url": "https://notes.polyhydra.app/engineering/Functional-Foundation-First"
+    },
+    {
+      "canonical_revision": null,
+      "canonical_source": null,
+      "id": "mapped-frontier-development",
+      "path": "engineering/Mapped Frontier Development.md",
+      "sha256": "279b9157541b194adcd47899d2edcb913ff103d39da5b02cc942a9786b616c31",
+      "status": "published",
+      "superseded_by": [],
+      "supersedes": [],
+      "title": "Mapped Frontier Development (MFD)",
+      "url": "https://notes.polyhydra.app/engineering/Mapped-Frontier-Development"
+    }
+  ],
   "schema": "knowledge-manifest/1"
 }
