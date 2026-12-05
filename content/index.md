@@ -14,6 +14,11 @@ people and AI agents read and reuse them.
 3. The site publishes an RSS feed (`/index.xml`) and a sitemap (`/sitemap.xml`),
    which the Sage knowledge service ingests so AI agents can search the same notes.
 
+## Engineering philosophy and methodology
+
+- [[Functional Foundation First|Functional Foundation First (F³)]] — dependable foundations and composable primitives.
+- [[Mapped Frontier Development|Mapped Frontier Development (MFD)]] — outcomes, boundaries, and evidence.
+
 ## Notes
 
 ### Gaming PC
@@ -31,6 +36,7 @@ people and AI agents read and reuse them.
 ### Docker and homelab
 1. [[SQL Docker Permission Issues]]
 2. [[Mounter|Mount NAS shares on Batocera at boot]]
+3. [[HDHomeRun No Video Data - Amplifier Overload|HDHomeRun: no video data from amplifier overload]]
 
 ### Windows
 1. [[01_problem_path_length|Long paths: the problem]]

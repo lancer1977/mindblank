@@ -15,7 +15,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Same checks as PRs (Tier 1 build and unit tests, runbook unit tests), run on
+  # the exact main commit. Nothing is built or published unless they pass.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   build:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
