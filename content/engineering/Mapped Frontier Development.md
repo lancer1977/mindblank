@@ -54,4 +54,9 @@ This is an illustrative scenario, not a claim of a deployed product.
 
 [[Functional Foundation First|Functional Foundation First (F³)]] is the complementary philosophy: prove a dependable foundation and useful primitives before expanding breadth or polish. MFD supplies the shared map, acceptance boundaries and evidence; F³ guides the order in which value is established.
 
+## Related
+
+- [[Functional Foundation First|Functional Foundation First (F³)]]: the engineering philosophy MFD pairs with.
+- [[First Working Slice|The First Working Slice]]: a worked example of F³ in practice.
+
 *Status: introductory public explanation of an evolving methodology. It is not a complete normative specification, a versioned tool release or an authorization policy. Editorial revision: December 2, 2026.*
