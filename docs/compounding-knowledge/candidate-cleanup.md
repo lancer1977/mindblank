@@ -22,7 +22,7 @@ opts one in. Nothing in this process writes to `content/`.
 
 ### (a) Inventory
 
-Walk `01_Knowledge/` and `00_Inbox/` in the vault. Record each `.md` path, byte size,
+Walk `01_Knowledge/` and `00_Inbox/` in the vault, skipping `00_Inbox/mindblank-candidates/` (our own drafts). Record each `.md` path, byte size,
 and two flags:
 
 - **Opted in**: frontmatter has `mindblank: true` (or `yes`). Exclude these. Ignore the
