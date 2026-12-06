@@ -2,7 +2,7 @@
 
 DRAFT: recording prep for the owner, not canonical policy and not published content. Not in `content/`; this file has no `publish:` or `mindblank:` frontmatter on purpose. Tracking: mindblank#62, part of the F³ / MFD public foundations work (mindblank#31). Recording and publishing are owner actions; nothing here posts anything.
 
-Sources, all public or already drafted here: the live articles [Functional Foundation First](https://notes.polyhydra.app/engineering/Functional-Foundation-First) and [Mapped Frontier Development](https://notes.polyhydra.app/engineering/Mapped-Frontier-Development), the [First Working Slice draft](first-working-slice.md) and the [F³ vs. Agile draft](f3-vs-agile-devto-draft.md). Where the script states a fact, it comes from one of those. Re-read the live articles before recording in case they changed.
+Sources, all public or already drafted here: the live articles [Functional Foundation First](https://notes.polyhydra.app/engineering/Functional-Foundation-First) and [Mapped Frontier Development](https://notes.polyhydra.app/engineering/Mapped-Frontier-Development), the First Working Slice guide (now in `content/engineering/`; its live URL returned 404 when this prep was written, so confirm it is deployed before linking it on screen or in the description) and the [F³ vs. Agile draft](f3-vs-agile-devto-draft.md). Where the script states a fact, it comes from one of those. Re-read the live articles before recording in case they changed.
 
 ## Working titles (pick one)
 
