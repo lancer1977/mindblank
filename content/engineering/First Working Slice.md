@@ -1,6 +1,14 @@
+---
+publish: true
+title: "The First Working Slice"
+id: first-working-slice
+mindblank: true
+status: published
+description: A worked example of the smallest real increment F³ asks for, with each claim labelled by how well it is established.
+tags: [engineering, philosophy, f3, mfd, testing]
+updated: 2026-12-05
+---
 # The First Working Slice: one small contract, proven end to end
-
-DRAFT — educational text, not canonical policy and not approved for public release. Not in `content/`; promotion needs editorial review and the existing `mindblank: true` opt-in. Tracking: mindblank#66, part of the F³ / MFD public foundations work (lancer1977/mapped-frontier-development#254, mindblank#31).
 
 Functional Foundation First (F³) says to build something small that works, show that it can be trusted, and compose from there. The hard part is the first step: what is the smallest piece that is still real? This guide walks through one real slice from a private project, HydraTerm, and labels each claim by how well it is established.
 
@@ -95,11 +103,9 @@ Two lessons sit in that table. First, the verified row is labelled fixture: ever
 5. Collect evidence and label each item fixture or live, and reported, implemented, verified or operationally proven.
 6. Follow up on gaps as separate issues, such as versioning and browser proof here, instead of widening the first PR.
 
-## Canonical references
+## Related
 
-- Functional Foundation First (F³), published Mindblank article, and its MFD doctrine document (`docs/mfd/functional-foundation-first.md` in the Mapped Frontier Development repository), epic #254. Verify that repository's visibility before linking publicly.
-- Mapped Frontier Development, published Mindblank article.
+- [[Functional Foundation First|Functional Foundation First (F³)]]: the philosophy this guide applies.
+- [[Mapped Frontier Development|Mapped Frontier Development (MFD)]]: the method that maps boundaries and evidence.
 
-## Revision history
-
-- 2026-12-05: first draft (mindblank#66). Example facts taken from the HydraTerm issue and PR records listed above and a local clean re-run at `399dfa7`.
+*Status: educational guide, not canonical policy. The example is a single project and a single day of delivery, not a general rate. Editorial revision: December 5, 2026.*
