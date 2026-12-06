@@ -18,6 +18,7 @@ people and AI agents read and reuse them.
 
 - [[Functional Foundation First|Functional Foundation First (F³)]] — dependable foundations and composable primitives.
 - [[Mapped Frontier Development|Mapped Frontier Development (MFD)]] — outcomes, boundaries, and evidence.
+- [[First Working Slice|The First Working Slice]] — a worked example of the smallest real increment.
 
 ## Notes
 
