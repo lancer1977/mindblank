@@ -1,5 +1,43 @@
 # code_health — mindblank
 
+## 2026-12-22 - Look for Trouble
+
+<!-- generated-by: llm-quality-scan -->
+
+- repo: `lancer1977/mindblank`
+- path: `lancer1977/mindblank`
+- branch: `dev`
+- trigger: scheduled
+- reviewed_at_utc: 2026-12-22T08:44:26Z
+- reviewed_from: `aa8e18d646954ac0d742e1c0107ee6452765afb7`
+- validation_commands:
+  - `ruff check --select E9,F63,F7,F811,F821,F823,B,ASYNC,S110,S112,S324,S602,S605`
+  - `eslint --no-config-lookup --format json`
+  - `cs-static-patterns`
+- next_review_at: 2027-01-05T00:00:00Z
+
+### code issues
+
+- active:
+  - LQS-94bd037b | medium | subprocess.run() called without timeout | `.mfd/tools/issue_lifecycle.py:152` (`subprocess.run`) | subprocess.run(argv, capture_output=True, text=True, check=False)
+  - LQS-08ee1ea2 | medium | Empty catch block swallows exceptions silently | `runbook/src/Runbook/Program.cs:32` (`catch`) | catch { }
+  - LQS-00f749bb | medium | Empty catch block swallows exceptions silently | `runbook/src/Runbook/Program.cs:171` (`File.Delete`) | catch (Exception) { return Results.BadRequest(new { error = "invalid runbook database" }); }
+- false_positives: none
+- stale:
+  - none
+- reopened:
+  - none
+- status: active
+
+### next
+
+- recommended_next_slice: Fix `LQS-94bd037b` (subprocess.run() called without timeout) in `.mfd/tools/issue_lifecycle.py:152`
+- owner: repository-owner
+- follow_up_owner: repository-owner
+- next_revisit_date: 2027-01-05
+- next_work_picker_offered: housekeeping
+- next_work_picker_choice: pending
+
 ## 2026-11-13 - Look for Trouble
 
 **Prior passes: none.** This is the first look-for-trouble pass for this repo, so there are no prior sections. Every finding below is new and has status `active`. The stale list for every bucket is "none (first pass)".
